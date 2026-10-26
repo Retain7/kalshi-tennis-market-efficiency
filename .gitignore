@@ -1,0 +1,7 @@
+.venv/
+data/raw/
+data/clean/*.gz
+__pycache__/
+.pytest_cache/
+.DS_Store
+.ipynb_checkpoints/

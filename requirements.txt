@@ -1,0 +1,6 @@
+pandas
+requests
+rapidfuzz
+pytest
+matplotlib
+scipy
