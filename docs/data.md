@@ -3,12 +3,12 @@
 ## Raw (never edited)
 
 ### `data/raw/kalshi/markets_<series>_<source>.json`
-List of Kalshi market objects for series `KXATPMATCH` (tour-level) or `KXATPCHALLENGERMATCH` (Challenger: saved in Phase 0 but now unused, decisions D1b). `source` is `live` (`GET /markets?status=settled`) or `historical` (`GET /historical/markets`; Kalshi moves markets settled before the cutoff, 2026-08-26 at download time, there). A market is one player's "Will X win" contract; every match has two. Fields used:
+List of Kalshi market objects for series `KXATPMATCH` (tour-level) or `KXATPCHALLENGERMATCH` (Challenger: saved in Phase 0 but now unused, decisions D1). `source` is `live` (`GET /markets?status=settled`) or `historical` (`GET /historical/markets`; Kalshi moves markets settled before the cutoff, 2026-08-26 at download time, there). A market is one player's "Will X win" contract; every match has two. Fields used:
 - `ticker`, `event_ticker`: market id and match id. The event ticker looks like `KXATPMATCH-26AUG25VANKOV`: date `26AUG25` (2026-08-25), then three letters of each surname.
 - `yes_sub_title`: the player's name as Kalshi spells it.
 - `open_time`, `close_time`, `settlement_ts`: when trading opened, ended (early close once a winner is declared) and the market settled. `open_time` is typically a day or more before the match.
 - `occurrence_datetime`: Kalshi's scheduled start. Not trusted (can be later than `close_time`).
-- `result`: `yes`, `no`, or `scalar` (fair-price settlement, see decisions D7). `settlement_value_dollars`: payout per contract, 1.0 / 0.0 or a fair price in between.
+- `result`: `yes`, `no`, or `scalar` (fair-price settlement, see decisions D4). `settlement_value_dollars`: payout per contract, 1.0 / 0.0 or a fair price in between.
 - `volume_fp`: contracts traded over the market's life.
 - `rules_primary`: plain-English rule, includes tournament and round.
 
@@ -16,13 +16,13 @@ List of Kalshi market objects for series `KXATPMATCH` (tour-level) or `KXATPCHAL
 Gzip-compressed (content unchanged, ~10x smaller) 1-minute candlesticks for tour-level markets, from market open to 1 hour after settlement. Only minutes with a change exist. Each candle: `end_period_ts` (Unix seconds, end of the minute), `yes_bid` / `yes_ask` (open, high, low, close in dollars), `price` (trade price open/high/low/close/mean/previous; empty if no trade that minute), `volume` (contracts traded). Prices are dollars from 0.00 to 1.00, so 0.62 = 62% implied probability. Live-endpoint files name fields `*_dollars` and `volume_fp`; historical-endpoint files use plain names (`src/analysis.py:read_candles` handles both).
 
 ### `data/raw/tml/{2021..2026}.csv` and `data/raw/tml/quali/{2025,2026}_atp_quali.csv`
-TennisMyLife ATP results (decisions D3b), the results source for matching. One row per match, Sackmann-style columns: `tourney_id`, `tourney_name`, `surface`, `tourney_level` (`G` Slam, `M` Masters 1000, `500`, `250`, `F` Tour Finals, `D` Davis Cup, `A` other), `tourney_date`, `match_num`, `round`, `best_of`, `minutes` (match length; blank for ~4% of main-draw and ~22% of qualifying matches), `score` (ends in `RET` for a retirement, contains `W/O` for a walkover, `DEF` for a default), `winner_*` / `loser_*` (name, rank, seed, hand, height, age...), and serve stats `w_*` / `l_*` (aces, double faults, serve points, first-serve in/won, second-serve won, service games, break points saved/faced). **Date caveat:** only 2026 main-draw rows have a per-match date, and it is approximate (see D3b); all other files have one date per tournament.
+TennisMyLife ATP results (decisions D2), the results source for matching. One row per match, Sackmann-style columns: `tourney_id`, `tourney_name`, `surface`, `tourney_level` (`G` Slam, `M` Masters 1000, `500`, `250`, `F` Tour Finals, `D` Davis Cup, `A` other), `tourney_date`, `match_num`, `round`, `best_of`, `minutes` (match length; blank for ~4% of main-draw and ~22% of qualifying matches), `score` (ends in `RET` for a retirement, contains `W/O` for a walkover, `DEF` for a default), `winner_*` / `loser_*` (name, rank, seed, hand, height, age...), and serve stats `w_*` / `l_*` (aces, double faults, serve points, first-serve in/won, second-serve won, service games, break points saved/faced). **Date caveat:** only 2026 main-draw rows have a per-match date, and it is approximate (see D2); all other files have one date per tournament.
 
 ### `data/raw/sackmann/*.csv` (cross-check only; no code reads these)
-Jeff Sackmann's ATP data via a mirror (decisions D3), 2025-2026, same layout as above but with `tourney_date` = tournament start for every row, numeric player ids and no `minutes` guarantee. Kept to check the winner-mismatch cases.
+Jeff Sackmann's ATP data via a mirror (decisions D2), 2025-2026, same layout as above but with `tourney_date` = tournament start for every row, numeric player ids and no `minutes` guarantee. Kept to check the winner-mismatch cases.
 
-### `data/raw/kalshi/trades/<ticker>.json.gz` (every tour-level market; download in progress when this was written)
-Every trade on a market: `created_time` (UTC, microseconds), `yes_price_dollars`, `no_price_dollars`, `count_fp` (contracts), `taker_outcome_side` (yes/no), `taker_book_side`, `trade_id`, `is_block_trade`. Pulled by `src/trades.py` (decisions D17, D17b). A market with no file has not been downloaded yet or failed; re-run `python -m src.trades all`.
+### `data/raw/kalshi/trades/<ticker>.json.gz` (every tour-level market, 10,140 files)
+Every trade on a market: `created_time` (UTC, microseconds), `yes_price_dollars`, `no_price_dollars`, `count_fp` (contracts), `taker_outcome_side` (yes/no), `taker_book_side`, `trade_id`, `is_block_trade`. Pulled by `src/trades.py` (decisions D6, D6). A market with no file has not been downloaded yet or failed; re-run `python -m src.trades all`.
 
 ## Clean (`data/clean/`, regenerated by code)
 
@@ -42,12 +42,12 @@ Every trade on a market: `created_time` (UTC, microseconds), `yes_price_dollars`
 | `fair_price_settle` | True if either settlement is strictly between 0 and 1 (match never started) |
 | `kalshi_winner` | player whose market paid Yes (blank for fair-price settlements) |
 | `a_won` | True if A's market paid Yes (blank for fair-price settlements). The outcome used for calibration |
-| `kalshi_draw` | `quali` / `main` / blank, from Kalshi's rule text. A soft hint only (D16) |
+| `kalshi_draw` | `quali` / `main` / blank, from Kalshi's rule text. A soft hint only (D3) |
 | `matched` | True if a TML result was found |
 | `tourney_name`, `surface`, `tourney_level`, `round`, `best_of`, `score`, `minutes`, `winner_name`, `loser_name`, `draw` | copied from the matched TML row (blank if unmatched); `draw` = `main` or `quali` |
 | `retirement` | `score` contains `RET` or `DEF` (player quit after play began; Kalshi pays the quitter No) |
 | `walkover` | `score` contains `W/O` |
-| `winner_mismatch` | matched, but `kalshi_winner` differs from TML's `winner_name`: a wrong match among repeat meetings. Excluded (D16) |
+| `winner_mismatch` | matched, but `kalshi_winner` differs from TML's `winner_name`: a wrong match among repeat meetings. Excluded (D3) |
 
 ### `name_matches.csv` (from `src/matches.py`)
 `kalshi_name` (as Kalshi spells it), `tml_name` (the **normalized** TML name that matched), `method` (`exact`, or `fuzzy` when the exact pair was not found and each name was matched to its closest TML name). Many `fuzzy` rows have identical names: the other player's spelling was what failed. Review rows where the names differ.
@@ -59,7 +59,7 @@ One row per event per candle minute, for each event. `event_ticker`; `t` (UTC); 
 One row per event: `end` (first minute after the price last left its final extreme: (>= 0.99 or <= 0.01 on the winning side)), `start` (= `end` minus TML `minutes`; else the detected start), `start_method` (`minutes` / `detected`), `detected_start` (activity-based estimate, always computed, used only as a check), `final_mid`, `pre_mid` (mid just before `start`), and measured over the window: `win_volume` (contracts), `coverage` (share of minutes with a candle), `two_sided` (share of minutes with a real bid and ask on both markets), `med_spread` (median combined ask - bid, cents), `med_gap` (median ask_a + ask_b - 1, cents). Blank `start`/`end` mean no window could be found.
 
 ### `phase1_matches.csv` — the Phase 1 dataset (3,348 matches)
-Rows of `events.csv` joined to `match_windows.csv` for matches that pass every filter in decisions D7b. `phase1_exclusions.csv` lists every event with the single reason it was dropped (`no_tml_match`, `fair_price_settle`, `retirement`, `walkover`, `winner_mismatch`, `no_window`, `draw_excluded`) or blank if kept.
+Rows of `events.csv` joined to `match_windows.csv` for matches that pass every filter in decisions D4. `phase1_exclusions.csv` lists every event with the single reason it was dropped (`no_tml_match`, `fair_price_settle`, `retirement`, `walkover`, `winner_mismatch`, `no_window`, `draw_excluded`) or blank if kept.
 
 ### `tape_10s.csv.gz` (from `src/events.py:build_tape_table`)
 Cleaned A-side trade price per 10-second cell for every Phase 1 match, from 10 minutes before the estimated start to 10 minutes after the end. Columns `event_ticker`, `t` (UTC, cell END time), `p` (median price of both markets' trades in the cell, B trades as 1-y; quiet cells carry the last price forward). Source: the raw trade tape in `data/raw/kalshi/trades/` (one gzip per market; each trade has a microsecond `created_time`, `yes_price_dollars`, `count_fp`, `taker_side`).
@@ -73,5 +73,32 @@ One row per detected jump per (size, window) setting. `size_cut` (cents), `windo
 ### New columns since the first version
 `events.csv`: `tourney_id`, `tml_date`. `match_windows.csv` / `phase1_matches.csv`: `pre_mid30` (combined mid 30 minutes before the estimated start; used for favorite/closeness splits, because `pre_mid` is taken at the estimated start).
 
-### Player and reversal tables (from `src/players.py`)
-`player_calibration.csv` (win/lose test) and `price_player_calibration.csv` (price-path test): one row per top-40 player; `rank` (median ATP rank since 2025-06), `matches`, `events`, `all` / `early` / `late` (mean in cents over all jumps / first third / last third of the match) each with `_lo` and `_hi` (95% CI, whole-match bootstrap), `diff` (late minus early, with CI), `events_per_match`, `serve_won` / `ace_rate` / `df_rate` (TML 2025-26 serve profile), `slope_per_10_matches` and `t` (linear trend over match number). `player_rolling.csv`: `player, match_no, date, roll` (15-match rolling mean, cents), `kind` (`""` win/lose, `price_` price-path). `player_heterogeneity.csv`: permutation tests of whether players differ more than chance. `player_style_corr.csv`: Spearman correlation of each player's mean with style variables. `reversal_sweep.csv`: residual per jump class (`reversal`, `reversal_3plus`, `same`, `fresh`) for every (size_cut, window, delay). `reversal_splits.csv`, `reversal_economics.csv`: splits and fee arithmetic for the 3-12-minute reversals at the primary setting.
+### `start_price_buckets.csv`, `start_price_players.csv` (from `src/players.py`)
+Calibration of the price 30 minutes before play. Buckets (favorite side only): `favorite_price`, `matches`, `avg_price`, `win_rate`, `gap_cents` (win rate minus price) with `lo`/`hi` (95% CI resampling matches). Players (top 40 by median TML rank, >= 15 matches): `player`, `rank`, `matches`, `avg_price`, `win_rate`, `gap_cents`, `lo`, `hi`.
+
+### `reversal_sweep.csv`, `reversal_splits.csv`, `reversal_economics.csv`, `reversal_backtest.csv` (from `src/reversals.py`)
+Sweep: `prev` (jump class: `reversal`, `reversal_3plus`, `same`, `fresh`), `size_cut`, `window`, `delay`, `n`, `mean` (mean of win minus price, cents), `lo`, `hi`. Splits: the 3-12-minute reversals at the primary setting by date half, time in match, price, volume, surface and format. Economics: one row with gross edge at the last-trade price, taker/maker fees, net, and the buy-at-30 s/sell-at-180 s version (cents per contract). Backtest: one row per strategy and date half (`jump_size`, `entry_s`, `exit`, `class`, `dates`, `trades`, `matches`, `gross_cents`, `fee_cents`, `net_cents` with `lo`/`hi`), at the real ask (D17).
+
+### Other columns added in Phase 1
+`events.csv`: `tourney_id`, `tml_date`. `match_windows.csv` / `phase1_matches.csv`: `pre_mid30` (combined mid 30 minutes before the estimated start; the causal pre-match price, D14). `tape_10s.csv.gz`: cleaned A-side trade price per 10-second cell (`event_ticker`, `t` = cell end, `p`). `jump_events.csv.gz`: one row per jump per setting (`size_cut`, `window`, `t` first-crossing time, `mins_in`, `near_end`, `up`, `peak_size` (descriptive only, uses the future), `kind`, `pre_q`, `q0`, `q30`..`q180`, `y`); prices are for the player who gained. `calibration_*.csv`: sweep, buckets, splits, smoothing and look-ahead checks for Phase 1; `pre_match_model.csv`: market vs Markov pre-match probabilities.
+
+### `data/raw/kalshi/live/<date>/<event>.jsonl` (from `src/live.py`)
+One JSON object per line. `{ts, ticker, book}`: a full order-book snapshot (`yes_dollars` and `no_dollars`: lists of [price, contracts]; `ts` is the UTC time the request was sent). `{ts, ticker, trades}`: new trades (Kalshi's trade objects, microsecond timestamps). `notes.txt`: `UTC time<TAB>your note`.
+
+### `ratings_features.csv`, `hypotheses_winner.csv`, `hypotheses_movement.csv`, `flow_5min.csv.gz` (from `src/ratings.py`, `src/flow.py`)
+`ratings_features.csv`: one row per match with >= 20 prior matches for both players: `q` (A's start price), `y` (1 if A won), `ra`/`rb` (overall Elo), `da`/`db` (surface adjustments), `na`/`nb` (matches played so far), `p_elo` (Elo win probability for A), `surface_edge`, `form`, `work`, `results`, `perf`, `bp_luck`, `tb_luck` (all A minus B; see D19/D20), `elo_logit`. `hypotheses_winner.csv`: one row per test (surface_edge, form, work, results, perf, bp_luck, tb_luck, pressure): matches, coefficient per standard deviation with 95% CI, Brier of the base model on the second half and the change (x1000) with CI. `hypotheses_movement.csv`: pressure vs next 5/15-minute move, by phase (`pre`/`play`) and dates. `flow_5min.csv.gz`: per match and 5-minute bin (labelled by its end) `signed` and `total` taker contracts in player A's frame.
+
+### `fund_*.csv` and `figures/fund_*.png` (from `src/fundamentals.py`)
+`fund_imbalance.csv`: next-5/15-minute move in the direction of flow (cents) by imbalance bucket x volume tercile, with 95% CI. `fund_tiebreaks.csv`: lead-up, around-the-end and after drift of the set winner's price for tiebreak and other sets (cents). `fund_cycles.csv`: mean-reversion slope and the buy-low-sell-high results by threshold and date half. `fund_startprice.csv`, `fund_startprice_months.csv`: streak slope and model R-squared; monthly gap of favorites. `fund_luck.csv`, `fund_luck_model.csv`: luck tests beyond Elo (all TML matches since 2023) beside the market result; Brier of the market alone vs models with all features.
+
+### `swings.csv` (from `src/swings.py`)
+One row per match: `fav_price` (pre-match favorite's price 30 min before play), `closeness` (`fav_price` - 0.5), `minutes` (contested window length), `share_above` (share of minutes the favorite is above 0.50), `max`, `min`, `range` (cents), `crossings` (5-cent rule), `serve_rate` (match serve-point win rate, TML), `elo_gap` (absolute rating gap), plus names, surface, `best5`, `start`.
+
+### `longshots.csv` (from `src/longshots.py`)
+One row per sample type (`start` = 30 min before play, `play` = every 5 min in play) and price bucket of a player's mid price. Columns: `rows`, `matches`, `avg_price_c`, `win_rate_c` (cents), `gap_c` (win rate minus mid price) and `net_c` (buy at ask, hold, taker fee) with 95% CI (`_lo`, `_hi`, matches resampled). Source: `match_series.csv.gz` and `phase1_matches.csv`.
+
+### `reversal_maker.csv` (from `src/reversals.py`, `run_maker`)
+Per fill rule (`touch`, `through`) and date half: `orders` placed, `fills`, `fill_rate`, `net_per_fill` (cents per contract after maker fee, held to the result) with 95% CI (`lo`, `hi`, matches resampled), and `net_per_order` (unfilled count as 0).
+
+### `crossed_books.csv` (from `src/crossed.py`)
+One row per direction (`buy_both`, `sell_both`): `profitable_minutes` after fees (of `minutes`), `matches`, minutes in runs of 2+ and 5+ in a row, median, mean and 90th percentile net cents per pair, `share_with_trades_on_both_legs` (spot check against the trade tape) and `minutes_checked`.

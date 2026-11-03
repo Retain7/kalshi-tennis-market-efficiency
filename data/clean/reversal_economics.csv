@@ -1,2 +1,2 @@
-gross_cents,taker_fee_cents,maker_fee_cents,net_taker_cents_no_spread,net_taker_cents_half_cent_spread,net_maker_cents_if_filled,events,fade_exit_gross_cents,fade_exit_lo,fade_exit_hi,fade_exit_taker_fees_cents
-1.4156318716854226,1.4398732376147976,0.3635609882292071,-0.02424136592937498,-0.524241365929375,1.0520708834562154,7731,0.783048764713491,0.4971703891122466,1.0518931461948717,2.834945026516621
+events,gross_cents,taker_fee_cents,maker_fee_cents,net_taker_cents,net_maker_cents_if_filled,exit_gross_cents,exit_lo,exit_hi,exit_taker_fees_cents
+7731,1.4156318716854226,1.4398732376147976,0.3635609882292071,-0.02424136592937498,1.0520708834562154,0.783048764713491,0.4910789385670607,1.0383108982046378,2.834945026516621

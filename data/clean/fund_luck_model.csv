@@ -1,0 +1,4 @@
+model,brier_second_half,matches_test
+market price only,0.21151650475927478,1441
+market + all seven features (logistic),0.21500868097548892,1441
+market + all seven features (boosted trees),0.2151845525539354,1441

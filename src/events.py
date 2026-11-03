@@ -1,7 +1,7 @@
 """Find big price moves ("jumps") in the trade tape and read the price a fixed time afterwards.
 
 Usage: python -m src.events  -> writes data/clean/tape_10s.csv.gz (once) and data/clean/jump_events.csv.gz
-Events are defined by the price alone (no tennis label): see decisions D18 and D21.
+Events are defined by the price alone (no tennis label): see decisions D10 and D12.
 """
 import gzip
 import json
@@ -15,9 +15,9 @@ from src.kalshi import RAW
 CLEAN = Path("data/clean")
 STEP = 10  # seconds per grid cell of the cleaned price series
 SIZES = (5, 8, 10, 15)  # jump sizes in cents (the sweep)
-WINDOWS = (1, 2, 3, 5, 8)  # minutes over which the move must happen; 5 and 8 are about one game (D23)
+WINDOWS = (1, 2, 3, 5, 8)  # minutes over which the move must happen; 5 and 8 are about one game (D14)
 DELAYS = (30, 60, 120, 180)  # seconds after the jump is first detected at which the price is read
-SMOOTH = 6  # cells (= 60 s): trailing median applied before detection, because 24% of big 10-second tape moves revert at once (D21)
+SMOOTH = 6  # cells (= 60 s): trailing median applied before detection, because 24% of big 10-second tape moves revert at once (D12)
 LIVE_LO, LIVE_HI = 0.02, 0.98  # ignore jumps that start or end with the A-side price already this extreme (match effectively decided; known live)
 REVERSAL_MIN = 12  # a jump against the previous jump within this many minutes is flagged a reversal
 

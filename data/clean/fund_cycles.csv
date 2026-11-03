@@ -1,0 +1,16 @@
+test,dates,n,value,lo,hi
+mean reversion slope: next 5-min move per cent away from the 10-min mean,all dates,300449,-0.04285699247710767,-0.053790453551984724,-0.03082010769565096
+mean reversion slope: next 5-min move per cent away from the 10-min mean,first half,137196,-0.05866718893348784,-0.07413550259786031,-0.04407707701469253
+mean reversion slope: next 5-min move per cent away from the 10-min mean,second half,163253,-0.029059623624978714,-0.04505084654213932,-0.010669663593236007
+"buy-low-sell-high, threshold 2 cents: gross cents per contract (trades=19096)",first,19096,-1.4113950565563456,-1.5632780388771246,-1.2766873564261811
+"buy-low-sell-high, threshold 2 cents: net cents per contract (trades=19096)",first,19096,-3.868421135316295,-4.009085202782041,-3.739698206882567
+"buy-low-sell-high, threshold 2 cents: gross cents per contract (trades=24277)",second,24277,-0.8187173044445342,-0.9165307344221475,-0.7075870872390686
+"buy-low-sell-high, threshold 2 cents: net cents per contract (trades=24277)",second,24277,-3.337010750916504,-3.4248365610638496,-3.230114274795439
+"buy-low-sell-high, threshold 3 cents: gross cents per contract (trades=15827)",first,15827,-1.4102483098502547,-1.565436143312672,-1.2533493016189212
+"buy-low-sell-high, threshold 3 cents: net cents per contract (trades=15827)",first,15827,-3.8997946547039857,-4.059573834496141,-3.732857753991644
+"buy-low-sell-high, threshold 3 cents: gross cents per contract (trades=20326)",second,20326,-0.8060120043294287,-0.962411822273607,-0.6703553578195989
+"buy-low-sell-high, threshold 3 cents: net cents per contract (trades=20326)",second,20326,-3.359040637607004,-3.5209368046637683,-3.228494532929775
+"buy-low-sell-high, threshold 5 cents: gross cents per contract (trades=11126)",first,11126,-1.571184612619089,-1.762902669465595,-1.3597979164998415
+"buy-low-sell-high, threshold 5 cents: net cents per contract (trades=11126)",first,11126,-4.090642638863922,-4.279220478890558,-3.887535463125495
+"buy-low-sell-high, threshold 5 cents: gross cents per contract (trades=14513)",second,14513,-0.8134086680906755,-0.9765424472979064,-0.638808593338432
+"buy-low-sell-high, threshold 5 cents: net cents per contract (trades=14513)",second,14513,-3.400810307999722,-3.565131760280813,-3.226187374244919

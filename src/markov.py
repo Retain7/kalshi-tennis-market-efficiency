@@ -4,7 +4,7 @@ Inputs everywhere: pa, pb = probability that A (resp. B) wins a point on their O
 Points are assumed independent. Every function returns the probability that A wins.
 Format knobs: best_of (3 or 5) and final_set ("tb7": tiebreak to 7 at 6-6, "tb10": tiebreak to 10 at
 6-6, "adv": no tiebreak, win by two games). Verified 2026-10-25: all four Slams use tb10 in the final
-set (men's fifth); every other ATP event uses tb7 in every set (see decisions D20).
+set (men's fifth); every other ATP event uses tb7 in every set (see decisions D13).
 """
 from functools import lru_cache
 

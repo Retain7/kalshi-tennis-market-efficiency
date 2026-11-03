@@ -1,14 +1,15 @@
 import numpy as np
 import pandas as pd
 
-from src.players import boot_means, player_rows
+from src.analysis import boot_means
+from src.players import player_matches
 
 
-def test_two_players_have_opposite_residuals():
-    """Each jump gives the gainer and his opponent exactly opposite residuals and price moves."""
-    r = player_rows()
-    a = r.groupby(["event_ticker", "t"]).resid.sum().abs().max()
-    assert a < 1e-9
+def test_each_match_gives_two_mirror_rows():
+    """A match's two players have opposite gaps (win rate minus price), so they sum to zero."""
+    r = player_matches()
+    assert r.groupby("event_ticker").resid.sum().abs().max() < 1e-9
+    assert (r.groupby("event_ticker").size() == 2).all()
 
 
 def test_boot_means_point_estimate_is_plain_mean():

@@ -21,13 +21,13 @@ from src.markov import final_set_rule, match_win, serve_probs_from_price, serve_
 from src.matches import load_results
 
 CLEAN = Path("data/clean")
-EXTREME = 0.99  # match is "over" once the combined price is >= 0.99 or <= 0.01 and stays there (decisions D10c)
+EXTREME = 0.99  # match is "over" once the combined price is >= 0.99 or <= 0.01 and stays there (decisions D8)
 LOOKBACK = 10  # minutes in the rolling windows used to detect a start when TML has no match length
 PEAK_FRAC = 0.1  # detected start = first sustained time rolling volume AND price movement reach this share of their in-match peak
-PRIMARY = dict(size_cut=8, window=2, delay=60)  # chosen BEFORE looking at any calibration result (decisions D21)
+PRIMARY = dict(size_cut=8, window=2, delay=60)  # chosen BEFORE looking at any calibration result (decisions D12)
 COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4']  # one per window, in the validated palette order
 BOOT = 300  # bootstrap resamples of whole matches for confidence intervals
-DRAWS_KEPT = {"main"}  # TML draw types in the Phase 1 dataset; qualifying dropped for thin player history (decisions D15)
+DRAWS_KEPT = {"main"}  # TML draw types in the Phase 1 dataset; qualifying dropped for thin player history (decisions D9)
 
 
 def fee(contracts, price, maker=False, multiplier=1.0, round_to=0.01):
@@ -36,7 +36,7 @@ def fee(contracts, price, maker=False, multiplier=1.0, round_to=0.01):
     Inputs: number of contracts, price in dollars (0-1), whether the order was a resting
     (maker) order, the series fee multiplier (1.0 for ATP match markets), and the rounding unit.
     Output: fee = ceil(multiplier x coeff x contracts x P x (1-P)) rounded UP to `round_to`.
-    coeff is 0.07 for takers and 0.0175 for makers (user-supplied formula, decisions D8): the
+    coeff is 0.07 for takers and 0.0175 for makers (user-supplied formula, decisions D7): the
     ATP maximum per contract at P=0.50 is 1.75 cents taker and 0.44 cents maker.
     Assumes the order fills at a single price. Kalshi's API docs describe sub-cent rounding
     with rebates across the fills of one order; this function ignores that and charges whole cents.
@@ -108,7 +108,7 @@ def find_window(s, minutes):
     side (>= EXTREME, or <= 1-EXTREME, and staying there). Start = end - minutes; if minutes is
     missing, the first minute where the 10-minute volume and 10-minute mean absolute price move
     both reach PEAK_FRAC of their own peak before the end, and stay there for at least 5 of the
-    next 10 minutes (tuned on 300 matches with a known length: median error 1 minute, decisions D10).
+    next 10 minutes (tuned on 300 matches with a known length: median error 1 minute, decisions D8).
     Returns NaT for anything that cannot be found.
     """
     g = s.mid.resample("1min").last().ffill()
@@ -343,6 +343,29 @@ def buckets(d, q, edges=np.linspace(0, 1, 11), boot=BOOT, seed=0):
     return pd.DataFrame(rows)
 
 
+def boot_means(rows, parts, boot=1000, seed=0, col="resid"):
+    """Mean of a column for named subsets of rows, with match-clustered bootstrap draws.
+
+    Inputs: rows (needs event_ticker and `col`); parts = {name: boolean mask over rows}. Whole matches are
+    resampled (a match has one result, so its rows are not independent). Output: (point, draws): a dict of
+    means and a DataFrame (boot x parts) of resampled means, so differences between parts keep valid intervals.
+    """
+    ids, codes = np.unique(rows.event_ticker.values, return_inverse=True)
+    k, rng = len(ids), np.random.default_rng(seed)
+    s = {n: np.bincount(codes, rows[col].values * mk, k) for n, mk in parts.items()}
+    c = {n: np.bincount(codes, mk.astype(float), k) for n, mk in parts.items()}
+    idx = rng.integers(0, k, (boot, k))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        draws = pd.DataFrame({n: s[n][idx].sum(1) / c[n][idx].sum(1) for n in parts})
+        point = {n: s[n].sum() / c[n].sum() for n in parts}
+    return point, draws
+
+
+def interval(point, draws):
+    """Turn boot_means output into a table with the mean and 95% CI per part, in cents."""
+    return pd.DataFrame({"mean": pd.Series(point) * 100, "lo": draws.quantile(.025) * 100, "hi": draws.quantile(.975) * 100})
+
+
 def pre_match_model():
     """Compare the market's pre-match price with the Markov model built from past serve statistics.
 
@@ -418,7 +441,7 @@ def run_phase1():
     sens = pd.DataFrame(sens)
     sens.to_csv(CLEAN / "calibration_smoothing.csv", index=False)
     print("\nSmoothing sensitivity:\n", sens[["smooth_cells", "n", "matches", "resid", "resid_lo", "resid_hi", "drift", "slope", "slope_lo", "slope_hi"]].round(4).to_string(index=False))
-    # 3b. Look-ahead checks (decisions D23): does anything that uses information known only after the event matter?
+    # 3b. Look-ahead checks (decisions D14): does anything that uses information known only after the event matter?
     kw = dict(sizes=(PRIMARY["size_cut"],), windows=(PRIMARY["window"],), write=False)
     lk = []
     for name, g in [("baseline", build_jump_events(**kw)), ("start 20 min earlier", build_jump_events(start_shift_min=-20, **kw)),
@@ -430,7 +453,7 @@ def run_phase1():
     lk = pd.DataFrame(lk)
     lk.to_csv(CLEAN / "calibration_lookahead_checks.csv", index=False)
     print("\nLook-ahead checks:\n", lk[["variant", "n", "matches", "resid", "resid_lo", "resid_hi", "drift", "slope", "slope_lo", "slope_hi"]].round(4).to_string(index=False))
-    # 4. Diagnostics: do event counts follow match length? (The set-count check is not possible, see D21.)
+    # 4. Diagnostics: do event counts follow match length? (The set-count check is not possible, see D11.)
     cnt = pr.groupby("event_ticker").size().rename("events").to_frame().join(m[["score", "date"]])
     cnt["sets"] = cnt.score.map(lambda s: sum("-" in t for t in str(s).split()))
     cnt["games"] = cnt.score.map(lambda s: sum(int(x) for t in str(s).split() if "-" in t for x in t.split("(")[0].split("-")))

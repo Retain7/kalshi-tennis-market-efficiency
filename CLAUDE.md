@@ -52,7 +52,7 @@ README.md
 - Document how retirements and walkovers settle. Flag those matches and exclude them from the main analysis.
 
 ### Match data (free)
-- Use TennisMyLife (`stats.tennismylife.org/data/`, free CSVs, Sackmann-style columns) for results, set scores, match length, serve stats, surface, round, and rankings. (The original `JeffSackmann/tennis_atp` repo is no longer available; see `docs/decisions.md` D3b.)
+- Use TennisMyLife (`stats.tennismylife.org/data/`, free CSVs, Sackmann-style columns) for results, set scores, match length, serve stats, surface, round, and rankings. (The original `JeffSackmann/tennis_atp` repo is no longer available; see `docs/decisions.md` D2.)
 - Match Kalshi markets to TML matches by normalized player names and date. Keep a name-matching table and report how many markets could not be matched.
 - Compute surface-specific Elo from TML history (2021 onward), using only matches before each date.
 

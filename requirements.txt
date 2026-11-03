@@ -1,6 +1,7 @@
-pandas
-requests
-rapidfuzz
-pytest
 matplotlib
+pandas
+pytest
+rapidfuzz
+requests
+scikit-learn
 scipy
