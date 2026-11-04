@@ -26,23 +26,24 @@ Charts: `figures/phase1_calibration.png`, `figures/phase1_sweep_residual.png`. T
 Four leaks were found and fixed; the biggest was timing events at the peak of the move, which flipped the average drift after a jump from negative to +2 cents. Shifting the play start by 20 minutes changes nothing; "jumps near the end" are flagged, not filtered. Disclosed limits: play start/end and the outcome-based exclusions use information a live trader would not have.
 
 ## Follow-up 1: do opening odds match win rates, per player?
-Price 30 minutes before play (`src/players.py`, `data/clean/start_price_*.csv`, `figures/start_price_*.png`).
+Price 30 minutes before play (`src/players.py`, `data/clean/start_price_*.csv`, `figures/start_price_players.png`).
 - **Pooled, favorite side:** 50-60%: win rate 56.4% vs price 55.8%; 60-70%: 65.6% vs 64.9%; 70-80%: 73.6% vs 74.9%; 80-90%: 82.4% vs 84.5%; 90-100%: 94.3% vs 93.9%. Every gap is within its CI (+-2 to 4 cents).
 - **Per player (39 players ranked 40th or better):** 1 of 39 has a CI excluding 0 (about 2 expected by chance); players do not differ from each other more than chance allows (p = 0.28). Each player has only 15 to 99 results, so each CI is about +-11 cents: **this can only detect large biases**.
-- **Over time:** rolling 15-match average per player is noise around zero.
+- **Over time:** a rolling 15-match average per player was noise around zero (chart removed; the monthly and streak charts in `docs/fundamentals.md` cover it).
 - **Start vs end of match:** not done. The only clean "end" clock I had uses the match end, which leaks the result.
 
 ## Follow-up 2: the reversal lead (`src/reversals.py`, `data/clean/reversal_*.csv`)
 - Reversals within 3 minutes of the previous jump show nothing. Reversals 3-12 minutes later: -1.4 cents (CI -2.2 to -0.7) at the primary setting, 7,731 jumps in 2,154 matches; negative in 22 of 80 settings, positive in none. The 3-minute cut was chosen after seeing the data.
 - **Out of sample it shrinks:** first half of dates -2.2 (CI -3.4 to -1.1); second half -0.6 (CI -1.6 to +0.4).
 - **Short-lived:** averaged over settings -0.9 cents at 30 s, -0.2 at 120 s, 0.0 at 180 s.
-- **Economics (betting against the gainer 60 s after):** gross 1.42 cents, taker fee 1.44, net about 0. Buy at 30 s and sell at 180 s: gross +0.78 (CI +0.49 to +1.04) minus 2.83 of fees. A resting (maker) order would net +1.05 if it filled, which this data cannot test.
+- **Economics (betting against the gainer 60 s after):** gross 1.42 cents, taker fee 1.44, net about 0. Buy at 30 s and sell at 180 s: gross +0.78 (CI +0.49 to +1.04) minus 2.83 of fees. A resting (maker) order was replayed against the trade tape afterwards (D25, `docs/strategy.md`): filled orders net -0.8 to -1.0 cents after the maker fee, so neither the taker nor the maker version is profitable.
 
 ## Limitations
 - Prices alone cannot count set ends (D11), so there are no "set won" or "break" classes, only price jumps.
 - Markov fair value is compared only before the match (market Brier 0.203 beats the model's 0.226).
 - Qualifying matches are excluded (D9).
 
-## Questions for you
-1. **Context:** the reversal gap is real-looking but weak out of sample (-0.6 cents, CI crossing 0). **Question:** how should I treat it? (a) As unproven until more data arrives. (b) As a candidate for the strategy list in `docs/strategy.md`.
-2. **Context:** per-player win/lose tests cannot detect small biases. **Question:** is that enough to close the per-player question? (a) Yes, close it. (b) Add an Elo-based test of the start price (see the plan).
+## Questions for you (status 2026-11-03)
+Both questions from this write-up are answered by later work; nothing is open here.
+1. **Reversal gap:** treated as a strategy candidate and tested in `docs/strategy.md` (taker backtest D17, resting-order replay D25). Net result is negative in every version.
+2. **Per-player calibration:** closed by the Elo-based tests of the start price in `docs/hypotheses.md` (D19-D20), which also found nothing beyond the price.

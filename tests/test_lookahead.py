@@ -1,6 +1,5 @@
 """Tests that nothing computed at time t uses information from after t (project rule: no look-ahead)."""
 import pandas as pd
-import pytest
 
 from src.events import cell_median
 

@@ -22,7 +22,7 @@ WORK_DAYS = 7  # workload counts tournaments that ended within this many days be
 
 
 @lru_cache(maxsize=None)
-def deserved(pa, pb, best_of):
+def deserved(pa, pb):
     """Winner's Markov match-win probability (best-of-3 model) if he wins a share pa of his serve points and the loser pb of his (cached)."""
     return match_win(pa, pb, best_of=3)  # best-of-3 for every match: best-of-5 is ~100x slower and this only ranks performances
 
@@ -46,7 +46,7 @@ def load_tml():
     # actually achieved in this match (so a match won narrowly on a few big points scores near 50%).
     pa = ((s.w_1stWon + s.w_2ndWon) / s.w_svpt).round(2)
     pb = ((s.l_1stWon + s.l_2ndWon) / s.l_svpt).round(2)
-    s["perf_w"] = [deserved(a, b, int(bo)) if a == a and b == b and 0 < a < 1 and 0 < b < 1 else np.nan for a, b, bo in zip(pa, pb, s.best_of.fillna(3))]
+    s["perf_w"] = [deserved(a, b) if a == a and b == b and 0 < a < 1 and 0 < b < 1 else np.nan for a, b in zip(pa, pb)]
     # Luck markers, from the winner's side (the loser's is the negative). Break points: converted minus expected
     # (tour-average conversion x chances created), minus the same for the opponent. Tiebreaks: won minus half of those played.
     conv = (s.w_bpFaced + s.l_bpFaced - s.w_bpSaved - s.l_bpSaved)[s.start < "2025-01-01"].sum() / (s.w_bpFaced + s.l_bpFaced)[s.start < "2025-01-01"].sum()
@@ -62,6 +62,12 @@ def load_tml():
 def elo_p(d):
     """Win probability from a rating difference d (Elo scale: 400 points = 10x odds)."""
     return 1 / (1 + 10 ** (-d / 400))
+
+
+def form_mean(entries, field, fn):
+    """Average of fn(entry) over the entries whose `field` is not NaN; NaN unless at least FORM_MIN entries qualify."""
+    vals = [fn(e) for e in entries if e[field] == e[field]]
+    return np.mean(vals) if len(vals) >= FORM_MIN else np.nan
 
 
 def sweep(s, targets, ratio):
@@ -86,7 +92,7 @@ def sweep(s, targets, ratio):
     rat = lambda p, surf: r.get(p, 1500.0) + d.get((p, surf), 0.0)
     feat, snap = [], []
 
-    def recent(p, tid, start, order):
+    def recent(p, tid, order):
         """This player's earlier matches known now: applied tournaments plus earlier rounds of tournament `tid`."""
         return hist.get(p, []) + [e for e in pend.get(tid, {}).get(p, []) if e[0] < order]
 
@@ -106,11 +112,11 @@ def sweep(s, targets, ratio):
             for t in (tg.get(tid, pd.DataFrame())).itertuples():
                 f = {}
                 for who, p in (("a", t.a), ("b", t.b)):
-                    h = recent(p, tid, time, t.round_order)
+                    h = recent(p, tid, t.round_order)
                     last = [e for e in h if (time - e[1]).days <= FORM_DAYS][-FORM_N:]
-                    avg = lambda fn, ok: np.mean([fn(e) for e in last if e[ok] == e[ok]]) if sum(e[ok] == e[ok] for e in last) >= FORM_MIN else np.nan
-                    f[who] = (avg(lambda e: e[3] - e[4], 4), sum(e[5] if e[5] == e[5] else 100.0 for e in h if e[2] >= time - pd.Timedelta(days=WORK_DAYS) and e[1] <= time) / 60,
-                              avg(lambda e: e[3], 4), avg(lambda e: e[4], 4), avg(lambda e: e[6], 6), avg(lambda e: e[7], 7))
+                    # entry fields: 3 result surprise, 4 performance surprise, 5 minutes, 6 break-point luck, 7 tiebreak luck
+                    f[who] = (form_mean(last, 4, lambda e: e[3] - e[4]), sum(e[5] if e[5] == e[5] else 100.0 for e in h if e[2] >= time - pd.Timedelta(days=WORK_DAYS) and e[1] <= time) / 60,
+                              form_mean(last, 4, lambda e: e[3]), form_mean(last, 4, lambda e: e[4]), form_mean(last, 6, lambda e: e[6]), form_mean(last, 7, lambda e: e[7]))
                 feat.append(dict(event_ticker=t.event_ticker, ra=r.get(t.a, 1500.0), rb=r.get(t.b, 1500.0), da=d.get((t.a, t.surface), 0.0), db=d.get((t.b, t.surface), 0.0),
                                  na=n.get(t.a, 0), nb=n.get(t.b, 0), p_elo=elo_p(rat(t.a, t.surface) - rat(t.b, t.surface)),
                                  form=f["a"][0] - f["b"][0], work=f["a"][1] - f["b"][1], results=f["a"][2] - f["b"][2], perf=f["a"][3] - f["b"][3],

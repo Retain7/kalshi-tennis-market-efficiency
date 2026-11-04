@@ -69,3 +69,42 @@ def test_stats_estimate_shrinks_to_average_and_has_no_lookahead():
     assert pa > pb
     pa2, pb2, na2, _ = serve_probs_from_stats(hist, "Nobody", "Nobody2", "Hard", pd.Timestamp("2025-06-12"))
     assert na2 == 0 and abs(pa2 - pb2) < 1e-12  # unknown players get the tour average
+
+
+def independent_set_win(pa, pb, a_serves, advantage):
+    """Reference calculation written separately from markov.py: first to 6 games with a 2-game lead, service alternating every game."""
+    from functools import lru_cache
+
+    @lru_cache(None)
+    def go(ga, gb, a):
+        if ga >= 6 and ga - gb >= 2:
+            return 1.0
+        if gb >= 6 and gb - ga >= 2:
+            return 0.0
+        if advantage and ga + gb >= 60:
+            return 0.5
+        if not advantage and ga == 6 and gb == 6:
+            return tiebreak_win(pa, pb, 0, 0, a, 7)
+        if not advantage and (ga == 7 or gb == 7):
+            return float(ga == 7)
+        won = game_win(pa) if a else 1 - game_win(pb)
+        return won * go(ga + 1, gb, not a) + (1 - won) * go(ga, gb + 1, not a)
+    return go(0, 0, a_serves)
+
+
+def test_advantage_set_does_not_end_at_7_6():
+    assert set_win(0.7, 0.5, 7, 6, True, None) < 1.0  # with no tiebreak, 7-6 is not a finished set
+    assert set_win(0.7, 0.5, 7, 6, True, 7) == 1.0  # with a tiebreak it is
+    for pa, pb in [(0.65, 0.60), (0.7, 0.5)]:
+        assert set_win(pa, pb, 0, 0, True, None) == pytest.approx(independent_set_win(pa, pb, True, True), abs=1e-9)
+
+
+def test_tiebreak_set_matches_independent_calculation_for_either_first_server():
+    for first in (True, False):
+        assert set_win(0.68, 0.55, 0, 0, first, 7) == pytest.approx(independent_set_win(0.68, 0.55, first, False), abs=1e-9)
+
+
+def test_next_set_server_alternates_across_sets():
+    from src.markov import _next_server_after_set
+    assert _next_server_after_set(True, tiebreak=False) is True  # the toggled server of the next game just serves it
+    assert _next_server_after_set(True, tiebreak=True) is False  # a tiebreak's first server receives first in the next set

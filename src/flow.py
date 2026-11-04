@@ -4,14 +4,13 @@ Usage: python -m src.flow -> data/clean/flow_5min.csv.gz, hypotheses_movement.cs
 Pressure = (contracts bought by takers - contracts sold by takers) / contracts traded, from player A's point of view
 (a taker buying B's Yes counts as selling A). Windows are 5 minutes (decisions D19).
 """
-import gzip
-import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from src.kalshi import RAW
+from src.analysis import cluster_ols, load_matches
+from src.kalshi import load_trades
 from src.ratings import compare
 
 CLEAN = Path("data/clean")
@@ -26,11 +25,8 @@ def read_flow(ticker, sign):
     sign = +1 for A's own market, -1 for B's market. A taker buying Yes counts +contracts (before sign), buying No
     counts -contracts. Output: DataFrame with t (UTC, naive), signed, n.
     """
-    d = json.loads(gzip.decompress((RAW / "trades" / f"{ticker}.json.gz").read_bytes()))
-    n = np.array([float(r["count_fp"]) for r in d])
-    side = np.array([1.0 if r["taker_side"] == "yes" else -1.0 for r in d])
-    t = pd.to_datetime([r["created_time"] for r in d], format="ISO8601").tz_localize(None)
-    return pd.DataFrame({"t": t, "signed": sign * side * n, "n": n})
+    d = load_trades(ticker)
+    return pd.DataFrame({"t": d.t, "signed": sign * np.where(d.taker_yes, 1.0, -1.0) * d.n, "n": d.n})
 
 
 def build_flow():
@@ -38,7 +34,7 @@ def build_flow():
 
     Covers 2 hours before the estimated start to 10 minutes after the end. Columns: event_ticker, t, signed, total.
     """
-    m = pd.read_csv(CLEAN / "phase1_matches.csv", parse_dates=["start", "end"])
+    m = load_matches()
     parts = []
     for r in m.itertuples():
         x = pd.concat([read_flow(r.ticker_a, 1), read_flow(r.ticker_b, -1)])
@@ -64,6 +60,12 @@ def winner_test(m, flow):
     return compare(df, "pressure")
 
 
+def price_at(s, grid, offset_min):
+    """The last price in series s at or before each time in `grid` shifted by `offset_min` minutes. Output: array aligned with grid."""
+    when = grid + pd.Timedelta(minutes=offset_min)
+    return s.reindex(s.index.union(when)).ffill().reindex(when).values
+
+
 def movement_table(m, flow):
     """One row per (match, 5-minute time t): pressure in (t-5, t], the previous 5-minute price move, and the next 5 and 15 minutes' moves.
 
@@ -81,8 +83,7 @@ def movement_table(m, flow):
             continue
         s = s[~s.index.duplicated(keep="last")]
         grid = pd.date_range((r.start - pd.Timedelta(minutes=90)).ceil("5min"), r.end.floor("5min"), freq="5min")
-        at = lambda off: s.reindex(s.index.union(grid + pd.Timedelta(minutes=off))).ffill().reindex(grid + pd.Timedelta(minutes=off)).values
-        p0, pm5, p5, p15 = at(0), at(-5), at(5), at(15)
+        p0, pm5, p5, p15 = (price_at(s, grid, off) for off in (0, -5, 5, 15))
         f = flow[flow.event_ticker == r.event_ticker].set_index("t").reindex(grid)
         phase = np.where(grid + pd.Timedelta(minutes=15) <= r.start, "pre", np.where(grid >= r.start, "play", ""))
         keep = (phase != "") & (f.total.fillna(0).values >= BIN_MIN) & (p0 > LIVE_LO) & (p0 < LIVE_HI)
@@ -97,22 +98,15 @@ def ols_boot(d, y, boot=500, seed=0):
     Output: dict with n, matches, the pressure coefficient in cents per 1 standard deviation of pressure with 95% CI,
     and the previous-move coefficient. (Controlling for the previous move keeps this from just re-finding momentum.)
     """
-    sd = d.imb.std()
-    X = np.c_[np.ones(len(d)), d.imb.values / sd, d.past5.values]
+    X = np.c_[np.ones(len(d)), d.imb.values / d.imb.std(), d.past5.values]
     codes = pd.factorize(d.event_ticker)[0]
-    k = codes.max() + 1
-    xtx = np.zeros((k, 3, 3)); xty = np.zeros((k, 3))
-    np.add.at(xtx, codes, X[:, :, None] * X[:, None, :]); np.add.at(xty, codes, X * d[y].values[:, None])
-    solve = lambda w: np.linalg.solve((xtx * w[:, None, None]).sum(0), (xty * w[:, None]).sum(0))
-    b = solve(np.ones(k))
-    rng = np.random.default_rng(seed)
-    bs = np.array([solve(np.bincount(rng.integers(0, k, k), minlength=k).astype(float)) for _ in range(boot)])
-    return {"n": len(d), "matches": k, "pressure_cents_per_sd": b[1], "lo": np.quantile(bs[:, 1], .025), "hi": np.quantile(bs[:, 1], .975), "past_move_coef": b[2]}
+    b, bs = cluster_ols(X, d[y].values, codes, np.random.default_rng(seed), boot)
+    return {"n": len(d), "matches": codes.max() + 1, "pressure_cents_per_sd": b[1], "lo": np.quantile(bs[:, 1], .025), "hi": np.quantile(bs[:, 1], .975), "past_move_coef": b[2]}
 
 
 def run_flow():
     """Build the flow table (once), run the winner test and the movement regressions, write the CSVs and print them."""
-    m = pd.read_csv(CLEAN / "phase1_matches.csv", parse_dates=["start", "end"]).dropna(subset=["pre_mid30"])
+    m = load_matches().dropna(subset=["pre_mid30"])
     flow = pd.read_csv(CLEAN / "flow_5min.csv.gz", parse_dates=["t"]) if (CLEAN / "flow_5min.csv.gz").exists() else build_flow()
     w = winner_test(m, flow)
     prev = pd.read_csv(CLEAN / "hypotheses_winner.csv")

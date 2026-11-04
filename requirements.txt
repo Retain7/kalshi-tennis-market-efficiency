@@ -1,7 +1,9 @@
-matplotlib
-pandas
-pytest
-rapidfuzz
-requests
-scikit-learn
-scipy
+# Versions the results were produced with (Python 3.14). Newer versions will probably work; if a number changes, check these first.
+matplotlib==3.11.2
+numpy==2.5.4
+pandas==3.1.0
+pytest==9.1.1
+rapidfuzz==3.14.6
+requests==2.34.2
+scikit-learn==1.9.1
+scipy==1.18.1

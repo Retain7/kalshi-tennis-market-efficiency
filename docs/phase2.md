@@ -38,6 +38,6 @@ Measured on the **pre-match favorite's** price (the side above 50% 30 minutes be
 - R-squared values are in-sample; they are tiny, so overfitting is not the concern.
 - One-minute quotes, forward-filled, so very fast reversals inside a minute are not counted as crossings.
 
-## Questions for you
-1. **Context:** the baseline is simple: price closeness explains most, and nothing else adds. **Question:** is that enough for Phase 2? (a) Yes, close it. (b) Test a nonlinear model of range and crossings (trees) to see if any interaction appears.
-2. **Context:** the live book logger runs tomorrow. **Question:** what next with it? (a) Spread and depth around reversals first. (b) A map of spread and depth by time in match.
+## Questions for you (status 2026-11-03)
+1. **Context:** the baseline is simple: price closeness explains most, and nothing else adds. **Question (open):** is that enough for Phase 2? (a) Yes, close it. (b) Test a nonlinear model of range and crossings (trees) to see if any interaction appears.
+2. The live-logger question is moved to `docs/strategy.md` (the logger is built, `src/live.py`, and has not yet been run through a full day of matches).

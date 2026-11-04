@@ -1,7 +1,7 @@
 """Load TennisMyLife (TML) ATP results and match Kalshi markets to real matches.
 
 Usage: python -m src.matches   -> writes data/clean/events.csv and data/clean/name_matches.csv
-(Elo is a later-phase item and is not built yet.)
+Ratings built from these results live in ratings.py; the serve-statistics history used by the Markov model is built in analysis.py.
 """
 import unicodedata
 from pathlib import Path
@@ -94,7 +94,8 @@ def build_events():
             if cand:
                 # The same pair can meet several times in the window (e.g. Rublev-Tien in Washington
                 # then Cincinnati). Prefer the draw type Kalshi states, then the closest date.
-                idx = min(cand, key=lambda i: (s.draw[i] != e.kalshi_draw if e.kalshi_draw else s.draw[i] == "quali",
+                # (pd.notna, not truthiness: a missing draw type is NaN, and NaN is truthy)
+                idx = min(cand, key=lambda i: (s.draw[i] != e.kalshi_draw if pd.notna(e.kalshi_draw) else s.draw[i] == "quali",
                                                abs((e.date - s.date[i]).days)))
                 names += [(p, n_, method) for p, n_ in zip(e.players, n)]
                 break

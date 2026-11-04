@@ -28,6 +28,7 @@ End = price stays at 0.99/0.01; start = end minus TML `minutes` (D8). Median win
 
 ## Limitations
 - TML dates are coarse, so matching depends on a date window; 4 repeat-meeting mismatches remain.
+- 17 TML matches are claimed by more than one Kalshi event (4 of them inside the 3,348-match Phase 1 set, about 0.1%), so those 4 are counted twice. There is no one-to-one rule yet; see D28.
 - TML ends 2026-10-18, so October 2026 is partly unmatched.
 - Play windows use information known only afterwards (D14).
 

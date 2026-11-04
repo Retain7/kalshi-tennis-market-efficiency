@@ -1,4 +1,8 @@
-"""Plain pictures of the data we have. Usage: python -m src.overview -> figures/overview_{counts,paths}.png"""
+"""Plain pictures of the data we have (what the matches are, what a price path looks like, whether the price is calibrated).
+
+Usage: python -m src.overview -> figures/overview_{counts,paths,calibration}.png
+Each figure is described in docs/data.md ("Figures").
+"""
 from pathlib import Path
 
 import matplotlib
@@ -7,7 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.analysis import COLORS, boot_means, interval
+from src.analysis import COLORS, load_matches, mean_ci
 
 CLEAN, FIG = Path("data/clean"), Path("figures")
 
@@ -59,9 +63,8 @@ def points(r, bins):
     """Per price bucket of r.q: average price, win rate with 95% CI (matches resampled whole), player-matches. Output: DataFrame x, y, lo, hi, n (rates 0-1)."""
     out = []
     for _, d in r.groupby(pd.cut(r.q, bins, include_lowest=True), observed=True):
-        pt, dr = boot_means(d.assign(resid=d.y), {"m": np.ones(len(d), bool)}, seed=7)
-        t = interval(pt, dr).iloc[0]  # interval() returns cents
-        out.append({"x": d.q.mean(), "y": t["mean"] / 100, "lo": t.lo / 100, "hi": t.hi / 100, "n": len(d)})
+        win_rate, lo, hi = mean_ci(d.assign(resid=d.y), "resid", seed=7, scale=1)
+        out.append({"x": d.q.mean(), "y": win_rate, "lo": lo, "hi": hi, "n": len(d)})
     return pd.DataFrame(out)
 
 
@@ -81,30 +84,23 @@ def mirrored(m, q):
 
 
 def calibration(m):
-    """Three figures. overview_start_calibration: price 30 min before play vs win rate. overview_calibration_time: the same price taken 30, 60, 90 and 120 minutes into play
-    (only matches still being played then, which a live trader knows). overview_calibration_groups: start price by surface and tournament level (5 buckets)."""
+    """Figures/overview_calibration.png: is the price calibrated through the match? Five panels, each a calibration plot (price on x, share who won on y,
+    diagonal = perfect) using both players of every match: the price 30 minutes before play, then the price 30, 60, 90 and 120 minutes into play
+    (only matches still being played at that time, which a live trader knows)."""
     m = m.dropna(subset=["pre_mid30"]).reset_index(drop=True)
-    fig, ax = plt.subplots(figsize=(6, 6)); draw(ax, mirrored(m, m.pre_mid30), "Start price (30 min before play): player-matches")
-    ax.set_xlabel("price"); ax.set_ylabel("share who won"); fig.tight_layout(); fig.savefig(FIG / "overview_start_calibration.png", dpi=110); plt.close(fig)
-
     q = pd.read_csv(CLEAN / "match_series.csv.gz", parse_dates=["t"], usecols=["event_ticker", "t", "mid"])
     mid = {k: g.drop_duplicates("t", keep="last").set_index("t").mid for k, g in q.groupby("event_ticker", sort=True)}
-    fig, axes = plt.subplots(1, 4, figsize=(18, 4.8))
-    for a, mins in zip(axes, (30, 60, 90, 120)):
+    fig, axes = plt.subplots(1, 5, figsize=(22, 4.8))
+    draw(axes[0], mirrored(m, m.pre_mid30), "Start: 30 min before play")
+    for a, mins in zip(axes[1:], (30, 60, 90, 120)):
         keep = m[(m.end - m.start).dt.total_seconds() / 60 > mins + 5]
         at = [mid[r.event_ticker].asof(r.start + pd.Timedelta(minutes=mins)) if r.event_ticker in mid else np.nan for r in keep.itertuples()]
-        draw(a, mirrored(keep, np.array(at)).dropna(), f"Price {mins} min into play")
-    fig.tight_layout(); fig.savefig(FIG / "overview_calibration_time.png", dpi=110); plt.close(fig)
-
-    groups = [("surface", s) for s in ("Hard", "Clay", "Grass")] + [("tourney_level", l) for l in ("G", "M", "500", "250")]
-    fig, axes = plt.subplots(2, 4, figsize=(18, 9))
-    for a, (col, v) in zip(axes.flat, groups):
-        k = m[m[col].astype(str) == v]
-        draw(a, mirrored(k, k.pre_mid30), f"{col} = {v}", bins=5)
-    axes.flat[-1].axis("off")
-    fig.tight_layout(); fig.savefig(FIG / "overview_calibration_groups.png", dpi=110); plt.close(fig)
+        draw(a, mirrored(keep, np.array(at)).dropna(), f"{mins} min into play")
+    axes[0].set_ylabel("share who won")
+    fig.supxlabel("price", fontsize=9)
+    fig.tight_layout(); fig.savefig(FIG / "overview_calibration.png", dpi=110); plt.close(fig)
 
 
 if __name__ == "__main__":
-    m = pd.read_csv(CLEAN / "phase1_matches.csv", parse_dates=["start", "end"])
+    m = load_matches()
     counts(m); paths(m); calibration(m)

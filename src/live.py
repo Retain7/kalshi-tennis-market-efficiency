@@ -114,7 +114,14 @@ def run(patterns):
     if not mk:
         sys.exit("no open markets match " + " ".join(patterns))
     vol, last_up, seen, since, files, listed = {}, {}, {}, {}, {}, 0.0
-    write = lambda ev, r: (files.setdefault(ev, open(log_dir() / f"{ev}.jsonl", "a")), files[ev].write(json.dumps(r) + "\n"))
+
+    def write(ev, r):
+        """Append one record to today's log file for the event. A file is opened once and kept open (flushed every cycle); keyed by path so a new UTC day starts a new file."""
+        path = log_dir() / f"{ev}.jsonl"
+        if path not in files:
+            files[path] = open(path, "a")  # noqa: SIM115  (long-lived on purpose: one handle per match and day)
+        files[path].write(json.dumps(r) + "\n")
+
     threading.Thread(target=scores, daemon=True).start()
     with ThreadPoolExecutor(3) as pool:
         while True:

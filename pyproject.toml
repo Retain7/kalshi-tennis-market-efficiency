@@ -1,0 +1,7 @@
+# Lint settings only (the project is run as scripts, `python -m src.<module>`; it is not an installable package).
+[tool.ruff]
+line-length = 200  # analysis code keeps one idea per line, so lines are long; 200 stops runaway lines (checked by E501)
+
+[tool.ruff.lint]
+select = ["F", "E9", "E501", "B", "SIM115"]  # real bugs (unused or undefined names, loop-variable closures, unclosed files) plus runaway line length
+ignore = ["B905"]  # zip() without strict=: every zip here pairs equal-length columns

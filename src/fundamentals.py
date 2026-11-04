@@ -12,24 +12,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.ensemble import HistGradientBoostingRegressor
+from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
 
-from src.analysis import COLORS, boot_means, fee, interval
+from src.analysis import COLORS, cluster_ols, fee, load_matches, mean_ci, minute_mid
 from src.flow import movement_table
 from src.players import player_matches
+from src.ratings import compare, load_tml, logit_fit, sweep
 
 CLEAN, FIG = Path("data/clean"), Path("figures")
-
-
-def matches():
-    """The Phase 1 matches table with parsed dates. Output: DataFrame (one row per match)."""
-    return pd.read_csv(CLEAN / "phase1_matches.csv", parse_dates=["start", "end"])
-
-
-def minute_mid():
-    """Per match, the combined mid, bid and ask on a one-minute grid (forward-filled). Output: dict event_ticker -> DataFrame."""
-    q = pd.read_csv(CLEAN / "match_series.csv.gz", parse_dates=["t"], usecols=["event_ticker", "t", "bid", "ask", "mid"])
-    return {k: g.drop_duplicates("t", keep="last").set_index("t")[["bid", "ask", "mid"]] for k, g in q.groupby("event_ticker", sort=True)}
 
 
 # ---------------------------------------------------------------- 1. volume imbalance
@@ -43,7 +33,7 @@ def imbalance():
     model predicts the next 5-minute move from imbalance, volume, past move, price level and time, fitted on the first half of
     the dates and scored (R-squared) on the second half, against a model with the past move only.
     """
-    m = matches().dropna(subset=["pre_mid30"])
+    m = load_matches().dropna(subset=["pre_mid30"])
     flow = pd.read_csv(CLEAN / "flow_5min.csv.gz", parse_dates=["t"])
     mv = movement_table(m, flow).merge(m[["event_ticker", "tourney_level", "surface", "best_of"]], on="event_ticker")
     play = mv[mv.phase == "play"].copy()
@@ -60,9 +50,8 @@ def imbalance():
     rows = []
     for (b, v), d in play.groupby(["imb_bucket", "vol_tercile"], observed=True):
         for h in ("fwd5", "fwd15"):
-            pt, dr = boot_means(d, {"m": np.ones(len(d), bool)}, boot=300, seed=1, col="sgn_" + h)  # moves are already in cents
-            rows.append({"imbalance": str(b), "bin_volume": str(v), "horizon": h, "bins": len(d), "matches": d.event_ticker.nunique(),
-                         "cents": pt["m"], "lo": dr["m"].quantile(.025), "hi": dr["m"].quantile(.975)})
+            cents, lo, hi = mean_ci(d, "sgn_" + h, boot=300, seed=1, scale=1)  # moves are already in cents
+            rows.append({"imbalance": str(b), "bin_volume": str(v), "horizon": h, "bins": len(d), "matches": d.event_ticker.nunique(), "cents": cents, "lo": lo, "hi": hi})
     res = pd.DataFrame(rows)
     res.to_csv(CLEAN / "fund_imbalance.csv", index=False)
     piv = res[res.horizon == "fwd5"].pivot(index="imbalance", columns="bin_volume", values="cents")
@@ -117,7 +106,7 @@ def tiebreaks():
     numbers describe sets that turned out to be won, not something known live; the drift after the end is the
     overreaction question.
     """
-    m, mid = matches(), minute_mid()
+    m, mid = load_matches(), minute_mid()
     offs = np.arange(-25, 16)
     rows = []
     for r in m.itertuples():
@@ -145,12 +134,12 @@ def tiebreaks():
     out = []
     for tb, g in d.groupby("tb"):
         for c in ("lead", "around", "after", "after_late", "lead_abs"):
-            pt, dr = boot_means(g, {"m": np.ones(len(g), bool)}, boot=500, seed=2, col=c)
-            out.append({"set_type": "tiebreak set" if tb else "other set", "measure": c, "sets": len(g), "matches": g.event_ticker.nunique(), "cents": pt["m"], "lo": dr["m"].quantile(.025), "hi": dr["m"].quantile(.975)})
+            cents, lo, hi = mean_ci(g, c, boot=500, seed=2, scale=1)
+            out.append({"set_type": "tiebreak set" if tb else "other set", "measure": c, "sets": len(g), "matches": g.event_ticker.nunique(), "cents": cents, "lo": lo, "hi": hi})
     res = pd.DataFrame(out)
     res.to_csv(CLEAN / "fund_tiebreaks.csv", index=False)
     fig, ax = plt.subplots(figsize=(8, 5))
-    for (tb, g), c in zip(d.groupby("tb"), [COLORS[1], COLORS[0]][::-1] if False else [COLORS[0], COLORS[1]]):
+    for (tb, g), c in zip(d.groupby("tb"), COLORS[:2]):
         paths = g[[f"o{o}" for o in offs]].sub(g["o-25"], axis=0)
         codes = pd.factorize(g.event_ticker)[0]
         k = codes.max() + 1
@@ -178,7 +167,7 @@ def cycles():
     real ask (bid) and reverse 5 minutes later; taker fee on both legs; skipped if the book is wider than 3 cents;
     5-minute cooldown per match. Tables: fund_cycles.csv (c and d).
     """
-    m, mid = matches(), minute_mid()
+    m, mid = load_matches(), minute_mid()
     spec, acf, regs, trades = [], [], [], []
     cut = m.start.median()
     for r in m.itertuples():
@@ -224,30 +213,30 @@ def cycles():
     periods = 60 / np.arange(1, S.shape[1] + 1)
     fig, ax = plt.subplots(1, 2, figsize=(12, 4.5))
     ax[0].plot(periods, S.mean(0), color=COLORS[0]); ax[0].fill_between(periods, np.quantile(bs, .025, axis=0), np.quantile(bs, .975, axis=0), color=COLORS[0], alpha=0.25)
-    ax[0].axhline(1, color="#888", lw=1); ax[0].set_xscale("log"); ax[0].set_xticks([2, 3, 5, 10, 20, 60], ["2", "3", "5", "10", "20", "60"]); ax[0].minorticks_off(); ax[0].set_xlabel("period, minutes (log scale)"); ax[0].set_ylabel("average power (noise = 1)")
+    ax[0].axhline(1, color="#888", lw=1); ax[0].set_xscale("log"); ax[0].set_xticks([2, 3, 5, 10, 20, 60], ["2", "3", "5", "10", "20", "60"]); ax[0].minorticks_off()
+    ax[0].set_xlabel("period, minutes (log scale)"); ax[0].set_ylabel("average power (noise = 1)")
     ax[0].set_title(f"Is the price cyclical? ({len(S)} matches, first 60 min of play)", fontsize=10)
     ba = np.array([A[rng.integers(0, len(A), len(A))].mean(0) for _ in range(300)])
-    ax[1].bar(range(1, 21), A.mean(0), color=COLORS[0]); ax[1].errorbar(range(1, 21), A.mean(0), yerr=[A.mean(0) - np.quantile(ba, .025, axis=0), np.quantile(ba, .975, axis=0) - A.mean(0)], fmt="none", color="#444", lw=1)
-    ax[1].axhline(0, color="#888", lw=1); ax[1].axhline(-1 / 60, color="#eb6834", lw=1, ls="--"); ax[1].set_xlabel("lag, minutes (dashed: -1/60, the bias that demeaning 60 points creates)"); ax[1].set_ylabel("correlation of 1-minute price changes"); ax[1].set_title("Does a move predict the next moves?", fontsize=10)
+    ax[1].bar(range(1, 21), A.mean(0), color=COLORS[0]); ax[1].set_xticks([1, 5, 10, 15, 20])
+    ax[1].errorbar(range(1, 21), A.mean(0), yerr=[A.mean(0) - np.quantile(ba, .025, axis=0), np.quantile(ba, .975, axis=0) - A.mean(0)], fmt="none", color="#444", lw=1)
+    ax[1].axhline(0, color="#888", lw=1); ax[1].axhline(-1 / 60, color="#eb6834", lw=1, ls="--")
+    ax[1].set_xlabel("lag, minutes (dashed: -1/60, the bias that demeaning 60 points creates)"); ax[1].set_ylabel("correlation of 1-minute price changes")
+    ax[1].set_title("Does a move predict the next moves?", fontsize=10)
     for a in ax:
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout(); fig.savefig(FIG / "fund_cycles.png", dpi=120); plt.close(fig)
     R = pd.concat(regs, ignore_index=True)
     out = []
     for name, d in [("all dates", R), ("first half", R[R.start < cut]), ("second half", R[R.start >= cut])]:
-        codes = pd.factorize(d.event_ticker)[0]; k = codes.max() + 1
-        X = np.c_[np.ones(len(d)), d.x.values]
-        xtx = np.zeros((k, 2, 2)); xty = np.zeros((k, 2))
-        np.add.at(xtx, codes, X[:, :, None] * X[:, None, :]); np.add.at(xty, codes, X * d.y.values[:, None])
-        sol = lambda w: np.linalg.solve((xtx * w[:, None, None]).sum(0), (xty * w[:, None]).sum(0))[1]
-        b = sol(np.ones(k)); bs2 = np.array([sol(np.bincount(rng.integers(0, k, k), minlength=k).astype(float)) for _ in range(300)])
-        out.append({"test": "mean reversion slope: next 5-min move per cent away from the 10-min mean", "dates": name, "n": len(d), "value": b, "lo": np.quantile(bs2, .025), "hi": np.quantile(bs2, .975)})
+        b, bs2 = cluster_ols(np.c_[np.ones(len(d)), d.x.values], d.y.values, pd.factorize(d.event_ticker)[0], rng)
+        out.append({"test": "mean reversion slope: next 5-min move per cent away from the 10-min mean", "dates": name, "n": len(d), "value": b[1],
+                    "lo": np.quantile(bs2[:, 1], .025), "hi": np.quantile(bs2[:, 1], .975)})
     T = pd.DataFrame(trades)
     T["net"] = T.gross - T.fee
     for (X, half), g in T.groupby(["X", "half"]):
         for c in ("gross", "net"):
-            pt, dr = boot_means(g.assign(resid=g[c] / 100), {"m": np.ones(len(g), bool)}, boot=300, seed=3)
-            out.append({"test": f"buy-low-sell-high, threshold {X} cents: {c} cents per contract (trades={len(g)})", "dates": half, "n": len(g), "value": pt["m"] * 100, "lo": dr["m"].quantile(.025) * 100, "hi": dr["m"].quantile(.975) * 100})
+            value, lo, hi = mean_ci(g.assign(resid=g[c] / 100), "resid", boot=300, seed=3)
+            out.append({"test": f"buy-low-sell-high, threshold {X} cents: {c} cents per contract (trades={len(g)})", "dates": half, "n": len(g), "value": value, "lo": lo, "hi": hi})
     res = pd.DataFrame(out)
     res.to_csv(CLEAN / "fund_cycles.csv", index=False)
     return res, S.mean(0), periods
@@ -260,8 +249,7 @@ def startprice():
 
     Gap = result minus the player's opening price (30 minutes before play): a player priced 70% who wins has gap +30
     points, one who loses has -70, and over many matches the average is 0 if the odds are right. Charts:
-    fund_startprice_example.png (the player with most matches: one dot per match, plus the 15-match average, which is
-    what start_price_over_time.png shows for every top player), fund_startprice_months.png (average gap of favorites
+    fund_startprice_months.png (average gap of favorites
     by month, with 95% CI) and fund_startprice_streaks.png (average gap of the NEXT match against the average gap over
     the player's previous 5 matches, in deciles). Table fund_startprice.csv: the streak slope and a boosted-tree model
     of the next gap (R-squared on the second half of the dates). Both players of a match appear (mirror images), so
@@ -273,18 +261,10 @@ def startprice():
     rows["x5"] = g.transform(lambda r: r.shift(1).rolling(5, min_periods=3).mean())
     rows["x10"] = g.transform(lambda r: r.shift(1).rolling(10, min_periods=5).mean())
     rows["n_prior"] = rows.groupby("player").cumcount()
-    ex = rows[rows.player == rows.player.value_counts().index[0]].reset_index(drop=True)
-    fig, ax = plt.subplots(figsize=(10, 4.5))
-    ax.scatter(ex.index + 1, ex.resid * 100, s=10, color=np.where(ex.y == 1, COLORS[2], COLORS[1]), alpha=0.6)
-    ax.plot(ex.index + 1, ex.resid.rolling(15).mean() * 100, color=COLORS[0], lw=2, label="average of the last 15 matches")
-    ax.axhline(0, color="#888", lw=1); ax.set_xlabel("match number (oldest left)"); ax.set_ylabel("result minus opening price, points")
-    ax.set_title(f"{ex.player.iloc[0]}: green = won, orange = lost; height = how much the result beat the odds", fontsize=10); ax.legend(frameon=False)
-    ax.spines[["top", "right"]].set_visible(False); fig.tight_layout(); fig.savefig(FIG / "fund_startprice_example.png", dpi=120); plt.close(fig)
     fav = rows[rows.q >= 0.5].assign(month=lambda d: d.date.dt.to_period("M").astype(str))
-    out, ms = [], []
+    ms = []
     for mth, d in fav.groupby("month"):
-        pt, dr = boot_means(d, {"m": np.ones(len(d), bool)}, boot=300, seed=4)
-        ms.append((mth, len(d), pt["m"] * 100, dr["m"].quantile(.025) * 100, dr["m"].quantile(.975) * 100))
+        ms.append((mth, len(d), *mean_ci(d, "resid", boot=300, seed=4)))
     ms = pd.DataFrame(ms, columns=["month", "favorites", "gap", "lo", "hi"])
     fig, ax = plt.subplots(figsize=(10, 4.5)); xs = np.arange(len(ms))
     ax.errorbar(xs, ms.gap, yerr=[ms.gap - ms.lo, ms.hi - ms.gap], fmt="o", color=COLORS[0], lw=1)
@@ -295,9 +275,8 @@ def startprice():
     d = rows.dropna(subset=["x5"]).copy()
     d["decile"] = pd.qcut(d.x5, 10, duplicates="drop")
     bins = []
-    for b, gg in d.groupby("decile", observed=True):
-        pt, dr = boot_means(gg, {"m": np.ones(len(gg), bool)}, boot=300, seed=5)
-        bins.append((gg.x5.mean() * 100, pt["m"] * 100, dr["m"].quantile(.025) * 100, dr["m"].quantile(.975) * 100))
+    for _, gg in d.groupby("decile", observed=True):
+        bins.append((gg.x5.mean() * 100, *mean_ci(gg, "resid", boot=300, seed=5)))
     bins = np.array(bins)
     fig, ax = plt.subplots(figsize=(6.5, 5))
     ax.errorbar(bins[:, 0], bins[:, 1], yerr=[bins[:, 1] - bins[:, 2], bins[:, 3] - bins[:, 1]], fmt="o", color=COLORS[0], lw=1)
@@ -305,13 +284,8 @@ def startprice():
     ax.set_title("Does a streak of beating the odds continue? (deciles)", fontsize=10); ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout(); fig.savefig(FIG / "fund_startprice_streaks.png", dpi=120); plt.close(fig)
     # slope with clustered CI, and the model on the second half of the dates
-    codes = pd.factorize(d.event_ticker)[0]; k = codes.max() + 1
-    X = np.c_[np.ones(len(d)), d.x5.values]
-    xtx = np.zeros((k, 2, 2)); xty = np.zeros((k, 2))
-    np.add.at(xtx, codes, X[:, :, None] * X[:, None, :]); np.add.at(xty, codes, X * d.resid.values[:, None])
-    sol = lambda w: np.linalg.solve((xtx * w[:, None, None]).sum(0), (xty * w[:, None]).sum(0))[1]
-    rng = np.random.default_rng(0)
-    b = sol(np.ones(k)); bs = np.array([sol(np.bincount(rng.integers(0, k, k), minlength=k).astype(float)) for _ in range(300)])
+    b, bs = cluster_ols(np.c_[np.ones(len(d)), d.x5.values], d.resid.values, pd.factorize(d.event_ticker)[0], np.random.default_rng(0))
+    b, bs = b[1], bs[:, 1]
     dd = rows.dropna(subset=["x1", "x5", "x10"]); cut = dd.date.median()
     cols = ["x1", "x5", "x10", "q", "n_prior"]
     tr, te = dd[dd.date < cut], dd[dd.date >= cut]
@@ -337,7 +311,6 @@ def luck():
     a logistic model and a boosted-tree model with all features plus the market price are fitted on the first half of
     the dates and compared with the market alone by Brier score on the second half. Writes fund_luck.csv.
     """
-    from src.ratings import compare, load_tml, logit_fit, sweep
     s = load_tml()
     big = s[s.start >= "2023-01-01"].reset_index(drop=True)
     a_first = big.w < big.l
@@ -362,7 +335,6 @@ def luck():
     b0, _ = logit_fit(lq[:cut, None], y[:cut]); b1, _ = logit_fit(Xf[:cut], y[:cut])
     brier = lambda p: ((p - y[cut:]) ** 2).mean()
     sig = lambda z: 1 / (1 + np.exp(-z))
-    from sklearn.ensemble import HistGradientBoostingClassifier
     gbc = HistGradientBoostingClassifier(max_depth=3, max_iter=100, learning_rate=0.03, random_state=0).fit(np.c_[lq, d[names].values][:cut], y[:cut])
     ml = pd.DataFrame([{"model": "market price only", "brier_second_half": brier(sig(b0[0] * lq[cut:])), "matches_test": len(y) - cut},
                        {"model": "market + all seven features (logistic)", "brier_second_half": brier(sig(Xf[cut:] @ b1)), "matches_test": len(y) - cut},

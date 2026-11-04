@@ -3,14 +3,12 @@
 Usage: python -m src.events  -> writes data/clean/tape_10s.csv.gz (once) and data/clean/jump_events.csv.gz
 Events are defined by the price alone (no tennis label): see decisions D10 and D12.
 """
-import gzip
-import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from src.kalshi import RAW
+from src.kalshi import load_trades
 
 CLEAN = Path("data/clean")
 STEP = 10  # seconds per grid cell of the cleaned price series
@@ -20,19 +18,6 @@ DELAYS = (30, 60, 120, 180)  # seconds after the jump is first detected at which
 SMOOTH = 6  # cells (= 60 s): trailing median applied before detection, because 24% of big 10-second tape moves revert at once (D12)
 LIVE_LO, LIVE_HI = 0.02, 0.98  # ignore jumps that start or end with the A-side price already this extreme (match effectively decided; known live)
 REVERSAL_MIN = 12  # a jump against the previous jump within this many minutes is flagged a reversal
-
-
-def read_trades(ticker):
-    """Load one market's saved trade tape.
-
-    Output: DataFrame with columns t (UTC, naive), yes (yes price, dollars), n (contracts), sorted by
-    (t, trade id) so ties keep a fixed order.
-    """
-    d = json.loads(gzip.decompress((RAW / "trades" / f"{ticker}.json.gz").read_bytes()))
-    x = pd.DataFrame({"t": pd.to_datetime([r["created_time"] for r in d], format="ISO8601").tz_localize(None),
-                      "yes": [float(r["yes_price_dollars"]) for r in d], "n": [float(r["count_fp"]) for r in d],
-                      "id": [r["trade_id"] for r in d]})
-    return x.sort_values(["t", "id"], kind="mergesort").drop(columns="id")
 
 
 def cell_median(t, p, lo, hi):
@@ -55,7 +40,7 @@ def a_price_series(ticker_a, ticker_b, start, end):
     after end: the median A-side trade price in each 10-second cell, carried forward through quiet
     cells (the median damps the one-cent bid/ask bounce). Empty before the first trade.
     """
-    a, b = read_trades(ticker_a), read_trades(ticker_b)
+    a, b = load_trades(ticker_a), load_trades(ticker_b)
     t = pd.concat([a.assign(p=a.yes), b.assign(p=1 - b.yes)]).sort_values("t", kind="mergesort")
     lo, hi = start - pd.Timedelta(minutes=10), end + pd.Timedelta(minutes=10)
     t = t[(t.t >= lo) & (t.t <= hi)]
@@ -89,9 +74,14 @@ def find_jumps(p, size, window, end=None):
         t = p.index[i]
         if end is not None and t > end:
             continue
-        at = lambda secs: p.iloc[min(i + secs // STEP, len(p) - 1)]
-        rows.append([t, d[i] > 0, np.abs(d[c]).max() * 100, p.iloc[i - lag], p.iloc[i]] + [at(k) for k in DELAYS])
+        # the price `k` seconds after detection, held at the last grid cell if the series ends first
+        rows.append([t, d[i] > 0, np.abs(d[c]).max() * 100, p.iloc[i - lag], p.iloc[i]] + [p.iloc[min(i + k // STEP, len(p) - 1)] for k in DELAYS])
     return pd.DataFrame(rows, columns=cols)
+
+
+def gainer_side(j, col):
+    """Re-orient an A-side price column to the player who gained the jump: the price itself if A gained, else 1 - price."""
+    return np.where(j.up, j[col], 1 - j[col])
 
 
 def build_tape_table(matches):
@@ -118,10 +108,11 @@ def build_jump_events(smooth=SMOOTH, sizes=SIZES, windows=WINDOWS, write=True, s
     default and only used as a sensitivity check.
 
     Output columns: event_ticker, size_cut, window, t, mins_in (minutes since the estimated play start), near_end (True
-    if the jump was detected within 3 minutes of the match end: known only afterwards, so used for checks only), up, peak_size, kind ("move" or "reversal"), pre_q, q0, q30..q180 and y. Prices are oriented
+    if the jump was detected within 3 minutes of the match end: known only afterwards, so used for checks only), up, peak_size,
+    kind ("move" or "reversal"), pre_q, q0, q30..q180 and y. Prices are oriented
     to the player who GAINED (q = p if A gained else 1-p) and y = 1 if that player won the match, so a
-    calibrated market has E[y] = q. Only jumps that start at least 3 minutes before play ends are kept
-    (so every delay is read inside play) and not before play starts.
+    calibrated market has E[y] = q. and not before play starts. Jumps within 180 s of the end are KEPT but flagged `near_end` (their later delays may fall after
+    play ends, where the price has run to 0 or 1); `drop_near_end=True` removes them for the sensitivity check.
     """
     m = pd.read_csv(CLEAN / "phase1_matches.csv", parse_dates=["start", "end"])
     if not (CLEAN / "tape_10s.csv.gz").exists():
@@ -143,10 +134,9 @@ def build_jump_events(smooth=SMOOTH, sizes=SIZES, windows=WINDOWS, write=True, s
                     j = j[~j.near_end]
                 if j.empty:
                     continue
-                flip = lambda col: np.where(j.up, j[col], 1 - j[col])
-                j = j.assign(event_ticker=r.event_ticker, size_cut=size, window=w, mins_in=(j.t - r.start).dt.total_seconds() / 60, pre_q=flip("pre"), q0=flip("p0"),
-                             y=np.where(j.up, float(r.a_won), 1 - float(r.a_won)),
-                             **{f"q{k}": flip(f"p{k}") for k in DELAYS})
+                j = j.assign(event_ticker=r.event_ticker, size_cut=size, window=w, mins_in=(j.t - r.start).dt.total_seconds() / 60,
+                             pre_q=gainer_side(j, "pre"), q0=gainer_side(j, "p0"), y=np.where(j.up, float(r.a_won), 1 - float(r.a_won)),
+                             **{f"q{k}": gainer_side(j, f"p{k}") for k in DELAYS})
                 gap = (j.t.diff().dt.total_seconds() / 60 <= REVERSAL_MIN) & (j.up != j.up.shift())
                 out.append(j.assign(kind=np.where(gap, "reversal", "move")))
     cols = ["event_ticker", "size_cut", "window", "t", "mins_in", "near_end", "up", "peak_size", "kind", "pre_q", "q0"] + [f"q{k}" for k in DELAYS] + ["y"]

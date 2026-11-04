@@ -31,7 +31,7 @@ There are no set timestamps, so each set's end is placed by spreading the match'
 - **Trading it** (buy when 2, 3 or 5 cents below the 10-minute mean, sell 5 minutes later at the real bid, taker fees both ways; mirror for sells): **-0.8 to -1.4 cents gross and -3.3 to -4.1 net per contract**, about 14,000 to 24,000 trades per setting, same in both halves. The spread alone costs more than the reversion.
 
 ## 4. Start price over time
-**What the earlier chart showed** (`start_price_over_time.png`, one small chart per player): each point is "the average of (result minus opening price) over the player's last 15 matches", in points. A player priced 70% who wins scores +30 for that match, one who loses scores -70, so over many matches the average should sit at 0 if the odds are right. A line above 0 means he has been beating his odds recently; below 0, missing them. `fund_startprice_example.png` shows the raw version for the player with the most matches: one dot per match (green win, orange loss) and the 15-match average.
+**The measure:** the "gap" for one player-match is (result minus opening price), in points. A player priced 70% who wins scores +30, one who loses scores -70, so over many matches the average should sit at 0 if the odds are right. (Charts of one player's gaps and of rolling 15-match averages per player were removed in the 2026-11-03 cleanup: they were noise around zero and the two charts below carry the result.)
 - **By month** (`fund_startprice_months.png`): the average gap of favorites each month. 16 of 17 months include zero; January 2026 (+6.4, CI +1.0 to +11.9) is the one that does not, about what chance gives for 17 months. No drift.
 - **Streaks** (`fund_startprice_streaks.png`): the next match's gap against the gap over the previous 5 matches, in deciles. The slope is **-0.045 (CI -0.099 to +0.004)**: if anything a slight tendency to give it back, not significant.
 - **Prediction:** R-squared on the second half of the dates for the next gap: -0.0005 (straight line on the streak) and -0.019 (boosted trees using last result, 5- and 10-match gaps, price, matches played). **The next gap is not predictable.**
@@ -54,13 +54,12 @@ Same tests as `docs/hypotheses.md`, run on all 9,400 tour-level TML matches sinc
 - Set timing in section 2 is approximate; the price path is oriented by the set winner (uses the result).
 - Twenty-five or so comparisons overall; isolated intervals that exclude zero (January 2026, tiebreak drift) are what chance gives.
 
-## Ideas for future direction (simple)
-1. **Real order book (tomorrow's logs):** how wide and deep the book is around reversals and set ends, and whether resting orders get filled. Only then can the 1.4-cent reversal gap be judged for maker orders.
+## Ideas for future direction (status 2026-11-03)
+1. **Real order book:** how wide and deep the book is around reversals and set ends, and whether resting orders get filled. The logger is built (`src/live.py`) but has not yet collected a full live day. The maker replay on the trade tape (D25, `docs/strategy.md`) already found the reversal gap does not survive the maker fee.
 2. **More months of data:** every interval narrows with time. Re-running `src.kalshi`, `src.trades` and the pipeline in 3 months roughly doubles the sample and would settle form (-0.062).
-3. **A second price to compare with:** free historical betting odds (for example tennis-data.co.uk, availability not checked yet) would show where Kalshi's opening price differs from a sportsbook's and whether the difference predicts anything.
-4. **Where is the book wide?** Descriptive map of spread and depth by time in match and price level, to see when a resting order would earn the most.
+3. **A second price to compare with:** free historical betting odds would show where Kalshi's opening price differs from a sportsbook's. tennis-data.co.uk returned 403 and no other free source has been found (`docs/strategy.md`).
+4. **Where is the book wide?** Descriptive map of spread and depth by time in match and price level, to see when a resting order would earn the most (needs the live book).
 5. **Estimate the score during the match** from the price path plus the final score (a hidden-state model), which would give break and set labels that prices alone cannot.
 
-## Questions for you
-1. **Context:** the only places the data shows more than noise are small (set-winner drift +0.6 cents, mean reversion 0.04 cents per cent, luck vs Elo). **Question:** which direction next? (a) Wait for the live book and more months before building anything. (b) Check for a free sportsbook odds source (idea 3) now.
-2. **Context:** Phase 2 (price swings) is still on hold. **Question:** keep it on hold? (a) Yes. (b) Do it now, since it is descriptive and cheap.
+## Questions for you (status 2026-11-03)
+The second question from the first version is closed: Phase 2 was built (`docs/phase2.md`). The first remains the standing direction question, now answered in part by the new work: pre-match price drift, fatigue and the WTA markets are the next three studies (see `docs/decisions.md` D27).

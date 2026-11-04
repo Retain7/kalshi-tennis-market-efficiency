@@ -1,4 +1,5 @@
-"""Calibration and swing measurements. So far: fees, the combined price series, match windows and the Phase 0 audit.
+"""Shared measurement code: the fee formula, the combined price series and play windows, the Phase 0 audit,
+the Phase 1 calibration statistics, and the bootstrap helpers every other analysis module reuses.
 
 Usage: python -m src.analysis [audit|phase1]   (default audit)
 audit  -> builds data/clean/{candles.csv.gz, match_series.csv.gz,
@@ -10,17 +11,21 @@ writes data/clean/{calibration_*.csv, pre_match_model.csv} and figures/phase1_*.
 import gzip
 import json
 import math
+import sys
 from pathlib import Path
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.events import DELAYS, SIZES, WINDOWS, build_jump_events
-from src.kalshi import RAW
+from src.events import DELAYS, WINDOWS, build_jump_events
+from src.kalshi import RAW, load_markets
 from src.markov import final_set_rule, match_win, serve_probs_from_price, serve_probs_from_stats
-from src.matches import load_results
+from src.matches import load_results, norm
 
-CLEAN = Path("data/clean")
+CLEAN, FIG = Path("data/clean"), Path("figures")
 EXTREME = 0.99  # match is "over" once the combined price is >= 0.99 or <= 0.01 and stays there (decisions D8)
 LOOKBACK = 10  # minutes in the rolling windows used to detect a start when TML has no match length
 PEAK_FRAC = 0.1  # detected start = first sustained time rolling volume AND price movement reach this share of their in-match peak
@@ -45,6 +50,27 @@ def fee(contracts, price, maker=False, multiplier=1.0, round_to=0.01):
     return math.ceil(round(raw / round_to, 9)) * round_to  # round() first so 1.75 is not read as 1.7500000001
 
 
+def fee_per_contract(price, maker=False):
+    """Fee in dollars per contract for a large order (fee() on 100 contracts, so the one-cent rounding is spread out).
+
+    Input: a price or an array/Series of prices (0-1, no NaN). Output: the same shape, in dollars. Used wherever a
+    trade's size is not the point (backtests report cents per contract); a single small fill should use fee() itself.
+    """
+    one = lambda p: fee(100, p, maker=maker) / 100
+    return one(price) if np.isscalar(price) else np.vectorize(one, otypes=[float])(price)
+
+
+def load_matches():
+    """The Phase 1 matches table (data/clean/phase1_matches.csv) with `start` and `end` parsed as times. One row per match."""
+    return pd.read_csv(CLEAN / "phase1_matches.csv", parse_dates=["start", "end"])
+
+
+def minute_mid():
+    """Per match, the combined bid, ask and mid on the candle minutes (forward-filled by the builder). Output: dict event_ticker -> DataFrame indexed by time."""
+    q = pd.read_csv(CLEAN / "match_series.csv.gz", parse_dates=["t"], usecols=["event_ticker", "t", "bid", "ask", "mid"])
+    return {k: g.drop_duplicates("t", keep="last").set_index("t")[["bid", "ask", "mid"]] for k, g in q.groupby("event_ticker", sort=True)}
+
+
 def read_candles(ticker):
     """Load one market's saved 1-minute candles as a tidy table.
 
@@ -67,10 +93,11 @@ def build_candle_table():
 
     Output: columns ticker, t (UTC candle end), bid, ask (closing yes bid/ask, dollars),
     price (last trade price in the minute, blank if none), volume (contracts). Sorted by
-    (ticker, t). Later phases should read this instead of the ~10,000 raw files.
+    (ticker, t). Later phases should read this instead of the ~10,000 raw files. Only markets of the
+    series in scope (kalshi.SERIES) are read: the candle folder also holds other series that are not part of this table.
     """
-    parts = [read_candles(f.name[:-8]).reset_index().assign(ticker=f.name[:-8])
-             for f in sorted((RAW / "candles").glob("*.json.gz"))]
+    tickers = sorted(m["ticker"] for m in load_markets())
+    parts = [read_candles(t).reset_index().assign(ticker=t) for t in tickers if (RAW / "candles" / f"{t}.json.gz").exists()]
     d = pd.concat(parts, ignore_index=True)[["ticker", "t", "bid", "ask", "price", "volume"]]
     d.sort_values(["ticker", "t"], kind="mergesort").to_csv(CLEAN / "candles.csv.gz", index=False)
     return d
@@ -199,9 +226,6 @@ def plot_windows(n=20, seed=0):
     start estimates can be compared), and per-minute volume below. Matches drawn at random (seed)
     from those with a valid window.
     """
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
     w = pd.read_csv(CLEAN / "match_windows.csv", parse_dates=["start", "end", "detected_start"]).dropna(subset=["start", "end"])
     pick = w.sample(n, random_state=seed).sort_values("event_ticker", kind="mergesort")
     s = pd.read_csv(CLEAN / "match_series.csv.gz", parse_dates=["t"])
@@ -220,13 +244,13 @@ def plot_windows(n=20, seed=0):
             if r.start_method == "minutes" and pd.notna(r.detected_start):
                 ax.axvline(r.detected_start, color="#eb6834", lw=1.2, ls="--")
             ax.spines[["top", "right"]].set_visible(False)
-        top.set(ylim=(0, 1), xticklabels=[], title=f"{r.event_ticker[10:]}  ({r.start_method})", ylabel="price")
+        top.set(ylim=(0, 1), xticklabels=[], title=f"{r.event_ticker[11:]}  ({r.start_method})", ylabel="price")
         top.title.set_fontsize(9)
         bot.tick_params(axis="x", labelsize=7, rotation=30)
         bot.set_ylabel("vol", fontsize=8)
     fig.suptitle("Combined price (blue) and volume per minute; green = play start, red = play end, "
                  "dashed orange = start found from volume/price activity (only shown when TML gave the match length)", fontsize=11)
-    fig.savefig("figures/phase0_windows.png", dpi=110, bbox_inches="tight")
+    fig.savefig(FIG / "phase0_windows.png", dpi=110, bbox_inches="tight")
 
 
 def audit():
@@ -237,9 +261,6 @@ def audit():
     window-detection quality, and volume, spread and gap per match measured inside the detected
     play window (main draw vs qualifying shown separately).
     """
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
     CLEAN.mkdir(exist_ok=True)
     if not (CLEAN / "candles.csv.gz").exists():
         build_candle_table()
@@ -267,18 +288,18 @@ def audit():
               f"spread cents 25/50/75/90 = {g.med_spread.quantile([.25, .5, .75, .9]).round(1).tolist()}; gap cents 25/50/75/90 = {g.med_gap.quantile([.25, .5, .75, .9]).round(1).tolist()}")
     fig, ax = plt.subplots(1, 3, figsize=(14, 3.5))
     for a, col, title in zip(ax, ["win_volume", "med_spread", "med_gap"],
-                             ["Contracts traded in play window (log scale)", "Median spread of combined book (cents)",
-                              "Median gap: ask A + ask B - 1 (cents)"]):
+                             ["Contracts traded in play window (log scale)", "Median spread of combined book (cents, top 1% not shown)",
+                              "Median gap: ask A + ask B - 1 (cents, top 1% not shown)"]):
         x = p1[col].dropna()
         if col == "win_volume":  # volume spans 3+ orders of magnitude, so use log-spaced bins on a log axis
             a.hist(x[x > 0], bins=np.logspace(np.log10(x[x > 0].min()), np.log10(x.max()), 40), color="#2a78d6")
             a.set_xscale("log")
         else:
-            x.clip(upper=x.quantile(.99)).plot.hist(bins=40, ax=a, color="#2a78d6")
+            a.hist(x[x <= x.quantile(.99)], bins=40, color="#2a78d6")  # the top 1% is cut, not piled onto the last bar
         a.set(title=title, xlabel="", ylabel="matches")
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("figures/phase0_volume_spread.png", dpi=120)
+    fig.savefig(FIG / "phase0_volume_spread.png", dpi=120)
     plot_windows()
 
 
@@ -330,8 +351,9 @@ def calib_stats(d, q, boot=BOOT, seed=0):
     return out
 
 
-def buckets(d, q, edges=np.linspace(0, 1, 11), boot=BOOT, seed=0):
-    """Calibration table by price bucket: events, matches, mean price, win rate, mean(y - q) with bootstrap CI."""
+def buckets(d, q, edges=None, boot=BOOT, seed=0):
+    """Calibration table by price bucket (default: ten equal buckets from 0 to 1): events, matches, mean price, win rate, mean(y - q) with bootstrap CI."""
+    edges = np.linspace(0, 1, 11) if edges is None else edges
     rows = []
     for lo, hi in zip(edges[:-1], edges[1:]):
         g = d[(d[q] >= lo) & ((d[q] < hi) | (hi == 1))]
@@ -366,6 +388,32 @@ def interval(point, draws):
     return pd.DataFrame({"mean": pd.Series(point) * 100, "lo": draws.quantile(.025) * 100, "hi": draws.quantile(.975) * 100})
 
 
+def mean_ci(rows, col, boot=1000, seed=0, scale=100.0):
+    """Mean of one column with a match-clustered 95% interval. Output: (mean, lo, hi), each multiplied by `scale`.
+
+    Inputs: rows (needs event_ticker and `col`), the bootstrap size and seed, and `scale` (100 turns a 0-1 quantity
+    into cents; use 1 when the column is already in cents). Whole matches are resampled (see boot_means).
+    """
+    point, draws = boot_means(rows, {"m": np.ones(len(rows), bool)}, boot=boot, seed=seed, col=col)
+    return point["m"] * scale, draws["m"].quantile(.025) * scale, draws["m"].quantile(.975) * scale
+
+
+def cluster_ols(X, y, codes, rng, boot=300):
+    """Least-squares coefficients of y on the columns of X, with bootstrap draws that resample whole clusters (matches).
+
+    Inputs: X (n x p array, include a column of ones for an intercept), y (n), codes (cluster number of each row, 0..k-1),
+    rng (numpy Generator: passed in so callers control the random stream), boot (resamples).
+    Output: (coefficients, draws) where draws is a (boot x p) array. Per-cluster sums are built once, so each resample
+    is a small p x p solve rather than a pass over every row.
+    """
+    k = codes.max() + 1
+    xtx, xty = np.zeros((k, X.shape[1], X.shape[1])), np.zeros((k, X.shape[1]))
+    np.add.at(xtx, codes, X[:, :, None] * X[:, None, :])
+    np.add.at(xty, codes, X * y[:, None])
+    solve = lambda w: np.linalg.solve((xtx * w[:, None, None]).sum(0), (xty * w[:, None]).sum(0))
+    return solve(np.ones(k)), np.array([solve(np.bincount(rng.integers(0, k, k), minlength=k).astype(float)) for _ in range(boot)])
+
+
 def pre_match_model():
     """Compare the market's pre-match price with the Markov model built from past serve statistics.
 
@@ -380,7 +428,6 @@ def pre_match_model():
     one = lambda a, b: pd.DataFrame(dict(player=r[a + "_norm"], date=r.date, surface=r.surface, tourney_id=r.tourney_id, sp=r[a[0] + "_svpt"],
                                          sw=r[a[0] + "_1stWon"] + r[a[0] + "_2ndWon"], rp=r[b[0] + "_svpt"], rw=r[b[0] + "_svpt"] - r[b[0] + "_1stWon"] - r[b[0] + "_2ndWon"]))
     hist = pd.concat([one("w", "l"), one("l", "w")], ignore_index=True)
-    from src.matches import norm
     rows = []
     for e in m.itertuples():
         a_name, b_name = (e.winner_name, e.loser_name) if e.a_won else (e.loser_name, e.winner_name)
@@ -397,9 +444,6 @@ def pre_match_model():
 
 def run_phase1():
     """Phase 1: calibration after price jumps. Prints the numbers and writes tables and figures (see module doc)."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
     j = pd.read_csv(CLEAN / "jump_events.csv.gz")
     m = pd.read_csv(CLEAN / "phase1_matches.csv").set_index("event_ticker")
     for c in ("surface", "best_of", "tourney_level", "pre_mid30"):
@@ -482,7 +526,7 @@ def run_phase1():
     for a_ in ax:
         a_.spines[["top", "right"]].set_visible(False)
     fig.tight_layout()
-    fig.savefig("figures/phase1_calibration.png", dpi=120)
+    fig.savefig(FIG / "phase1_calibration.png", dpi=120)
     fig, ax = plt.subplots(1, 4, figsize=(15, 3.6), sharey=True)
     for a_, dl in zip(ax, DELAYS):
         a_.axhline(0, color="#c3c2b7", lw=1)
@@ -494,9 +538,8 @@ def run_phase1():
     ax[0].set_ylabel("mean(outcome - price), cents")
     ax[0].legend(frameon=False)
     fig.tight_layout()
-    fig.savefig("figures/phase1_sweep_residual.png", dpi=120)
+    fig.savefig(FIG / "phase1_sweep_residual.png", dpi=120)
 
 
 if __name__ == "__main__":
-    import sys
     {"audit": audit, "phase1": run_phase1}[sys.argv[1] if len(sys.argv) > 1 else "audit"]()

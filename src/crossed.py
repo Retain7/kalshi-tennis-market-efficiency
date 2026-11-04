@@ -7,17 +7,19 @@ one-minute candle quotes of the two markets (not simultaneous, no depth), so thi
 """
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-import gzip
-import json
-
-from src.analysis import fee
-from src.kalshi import RAW
+from src.analysis import fee_per_contract
+from src.kalshi import load_trades
 
 CLEAN = Path("data/clean")
-FEE = np.vectorize(lambda p: fee(100, p) / 100)
+
+
+def filled_in_minute(tape, t, price, buying):
+    """Did a real taker trade hit this quote in the minute ending at t? Inputs: one market's tape (kalshi.load_trades), the minute end,
+    the quoted price, and whether we would be buying Yes (a taker buying at or below our ask) or selling it (a taker selling at or above our bid)."""
+    d = tape[(tape.t > t - pd.Timedelta(minutes=1)) & (tape.t <= t)]
+    return ((d.taker_yes & (d.yes <= price)).any() if buying else (~d.taker_yes & (d.yes >= price)).any())
 
 
 def executable(c, name, ok):
@@ -27,20 +29,13 @@ def executable(c, name, ok):
     Inputs: the quote table c, the direction, the profitable-minute mask. Output: (share, minutes checked).
     """
     m = pd.read_csv(CLEAN / "phase1_matches.csv").set_index("event_ticker")
-    hits, n = 0, 0
+    buying, hits, n = name == "buy_both", 0, 0
     for ev, g in c[ok].groupby("event_ticker", sort=True):
-        legs = {}
-        for side, tk in (("a", m.at[ev, "ticker_a"]), ("b", m.at[ev, "ticker_b"])):
-            d = pd.DataFrame(json.loads(gzip.decompress((RAW / "trades" / f"{tk}.json.gz").read_bytes())))
-            d["t"] = pd.to_datetime(d.created_time, format="ISO8601").dt.tz_localize(None)
-            legs[side] = d.assign(p=d.yes_price_dollars.astype(float))
+        tape_a, tape_b = load_trades(m.at[ev, "ticker_a"]), load_trades(m.at[ev, "ticker_b"])
         for r in g.itertuples():
-            def filled(side, price):
-                d = legs[side]
-                d = d[(d.t > r.t - pd.Timedelta(minutes=1)) & (d.t <= r.t)]
-                return ((d.taker_side == "yes") & (d.p <= price)).any() if name == "buy_both" else ((d.taker_side == "no") & (d.p >= price)).any()
-            pa, pb = (r.ask_a, r.ask_b) if name == "buy_both" else (r.bid_a, r.bid_b)
-            hits += filled("a", pa) and filled("b", pb); n += 1
+            pa, pb = (r.ask_a, r.ask_b) if buying else (r.bid_a, r.bid_b)
+            hits += filled_in_minute(tape_a, r.t, pa, buying) and filled_in_minute(tape_b, r.t, pb, buying)
+            n += 1
     return hits / n, n
 
 
@@ -55,10 +50,11 @@ def screen():
     c = c[(c.bid_a > 0) & (c.bid_b > 0) & (c.ask_a < 1) & (c.ask_b < 1) & (c.bid_a < c.ask_a) & (c.bid_b < c.ask_b)].reset_index(drop=True)
     out = []
     for name, a, b, gross in (("buy_both", c.ask_a, c.ask_b, 1 - (c.ask_a + c.ask_b)), ("sell_both", c.bid_a, c.bid_b, c.bid_a + c.bid_b - 1)):
-        ok = (gross - FEE(a) - FEE(b) > 0).values
+        net = gross - fee_per_contract(a) - fee_per_contract(b)  # dollars per pair, after a taker fee on each leg
+        ok = (net > 0).values
         gap = (c.t.diff() != pd.Timedelta(minutes=1)) | (c.event_ticker != c.event_ticker.shift())
         run = pd.Series(ok).groupby((gap | ~pd.Series(ok)).cumsum()).cumsum() * ok  # length of the run of profitable minutes ending here
-        net = (gross - FEE(a) - FEE(b))[ok] * 100
+        net = net[ok] * 100
         out.append({"direction": name, "minutes": len(c), "profitable_minutes": int(ok.sum()), "matches": c.event_ticker[ok].nunique(), "in_a_run_of_2plus": int((run >= 2).sum()),
                     "in_a_run_of_5plus": int((run >= 5).sum()), "median_net_cents": net.median(), "mean_net_cents": net.mean(), "p90_net_cents": net.quantile(.9)})
         out[-1]["share_with_trades_on_both_legs"], out[-1]["minutes_checked"] = executable(c, name, ok)

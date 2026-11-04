@@ -10,8 +10,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.analysis import COLORS
-from src.fundamentals import matches, minute_mid
+from src.analysis import COLORS, load_matches, minute_mid
 from src.matches import load_results
 
 CLEAN, FIG = Path("data/clean"), Path("figures")
@@ -41,7 +40,7 @@ def swing_table():
     share_above (share of minutes above 0.50), max, min, range (cents), crossings, minutes, plus surface, format and the
     match's average serve-point win rate (from TML; known only afterwards, used as an explanation).
     """
-    m, mid = matches().dropna(subset=["pre_mid30"]), minute_mid()
+    m, mid = load_matches().dropna(subset=["pre_mid30"]), minute_mid()
     rows = []
     for r in m.itertuples():
         q = mid.get(r.event_ticker)
@@ -108,7 +107,7 @@ def players(d, perms=2000):
     spread = lambda r: np.std(P.T @ r / cnt)
     rng = np.random.default_rng(0)
     obs, null = spread(d.resid.values), np.array([spread(rng.permutation(d.resid.values)) for _ in range(perms)])
-    top = pd.Series(P.T @ d.resid.values / cnt, ps).sort_values()
+    top = pd.Series(P.T @ d.resid.values / cnt, ps).sort_values(kind="mergesort")
     print(f"players (>= 15 matches): {len(ps)}; spread {obs:.3f} vs {np.median(null):.3f} if no player effect; p = {(null >= obs).mean():.3f}")
     print("lowest:", top.head(3).round(2).to_dict(), "| highest:", top.tail(3).round(2).to_dict())
 
@@ -122,7 +121,8 @@ if __name__ == "__main__":
     ax[0].hist(d.crossings, bins=range(0, int(d.crossings.max()) + 2), color=COLORS[0], rwidth=0.85); ax[0].set_xlabel("0.50 crossings (5-cent rule)"); ax[0].set_ylabel("matches")
     ax[1].scatter(d.fav_price, d.range, s=5, alpha=0.4, color=COLORS[0]); ax[1].set_xlabel("favorite's pre-match price"); ax[1].set_ylabel("range of favorite's price, cents")
     g = d.groupby(pd.cut(d.fav_price, [.5, .55, .6, .65, .7, .8, 1.0], include_lowest=True), observed=True).crossings.mean()
-    ax[2].bar(range(len(g)), g.values, color=COLORS[0]); ax[2].set_xticks(range(len(g)), [str(i) for i in g.index], rotation=30, fontsize=8); ax[2].set_ylabel("average crossings"); ax[2].set_xlabel("favorite's pre-match price")
+    ax[2].bar(range(len(g)), g.values, color=COLORS[0]); ax[2].set_xticks(range(len(g)), [str(i) for i in g.index], rotation=30, fontsize=8)
+    ax[2].set_ylabel("average crossings"); ax[2].set_xlabel("favorite's pre-match price")
     for a in ax:
         a.spines[["top", "right"]].set_visible(False)
     fig.tight_layout(); fig.savefig(FIG / "phase2_swings.png", dpi=120)

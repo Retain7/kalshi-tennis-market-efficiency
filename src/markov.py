@@ -58,6 +58,19 @@ def tiebreak_win(pa, pb, a=0, b=0, a_serves_first=True, to=7):
     return p * tiebreak_win(pa, pb, a + 1, b, a_serves_first, to) + (1 - p) * tiebreak_win(pa, pb, a, b + 1, a_serves_first, to)
 
 
+def set_winner(ga, gb, tb_to):
+    """Who has won the set at game score (ga, gb): True (A), False (B) or None (still being played).
+
+    A set goes to the first player with 6 games and a 2-game lead. With a tiebreak (tb_to not None) 7-6 also ends it;
+    in an advantage set (tb_to None) 7-6 does not, play continues until someone leads by two.
+    """
+    if (ga >= 6 and ga - gb >= 2) or (tb_to is not None and ga == 7):
+        return True
+    if (gb >= 6 and gb - ga >= 2) or (tb_to is not None and gb == 7):
+        return False
+    return None
+
+
 @lru_cache(None)
 def set_win(pa, pb, ga=0, gb=0, a_serves=True, tb_to=7):
     """Probability A wins a set from game score (ga, gb), with `a_serves` = A serves the next game.
@@ -65,10 +78,9 @@ def set_win(pa, pb, ga=0, gb=0, a_serves=True, tb_to=7):
     tb_to = tiebreak length at 6-6 (7 or 10), or None for an advantage set (win by two games, capped
     at 30 games each and then a coin flip).
     """
-    if (ga >= 6 and ga - gb >= 2) or ga == 7:
-        return 1.0
-    if (gb >= 6 and gb - ga >= 2) or gb == 7:
-        return 0.0
+    over = set_winner(ga, gb, tb_to)
+    if over is not None:
+        return float(over)
     if tb_to is not None and ga == 6 and gb == 6:
         return tiebreak_win(pa, pb, 0, 0, a_serves, tb_to)
     if tb_to is None and ga + gb >= 60:
@@ -80,10 +92,14 @@ def set_win(pa, pb, ga=0, gb=0, a_serves=True, tb_to=7):
     return (1 - h) * set_win(pa, pb, ga + 1, gb, True, tb_to) + h * set_win(pa, pb, ga, gb + 1, True, tb_to)
 
 
-def _next_server_after_set(a_serves, ga, gb):
-    """Who serves the next set's first game: the player who did not serve the last game (tiebreaks: the receiver)."""
-    games = ga + gb  # games played in the set (a tiebreak counts as the 13th game)
-    return a_serves if games % 2 == 0 else not a_serves
+def _next_server_after_set(a_serves, tiebreak):
+    """Who serves the first game of the next set. Service alternates every game (a tiebreak counts as one game) and keeps alternating across sets.
+
+    `a_serves` is the server of the next game in that sequence: for an ordinary set that is already the answer (the set's last
+    game has been played and the server toggled); for a tiebreak it is the player who served the tiebreak's first point, so the
+    other player serves next (the tiebreak's first server receives first in the new set).
+    """
+    return (not a_serves) if tiebreak else a_serves
 
 
 def match_win(pa, pb, sa=0, sb=0, best_of=3, final_set="tb7", a_serves_first=None):
@@ -101,16 +117,15 @@ def match_win(pa, pb, sa=0, sb=0, best_of=3, final_set="tb7", a_serves_first=Non
         return 0.0
     deciding = sa == need - 1 and sb == need - 1
     tb_to = {"tb7": 7, "tb10": 10, "adv": None}[final_set] if deciding else 7
-    # Enumerate the set's final score to know who serves next; use game-by-game recursion over games.
+    # Game-by-game recursion inside the current set; the next set's server is tracked so it is right at every set start.
     @lru_cache(None)
     def play(ga, gb, a_serves):
-        if (ga >= 6 and ga - gb >= 2) or ga == 7:
-            return match_win(pa, pb, sa + 1, sb, best_of, final_set, _next_server_after_set(a_serves, ga, gb))
-        if (gb >= 6 and gb - ga >= 2) or gb == 7:
-            return match_win(pa, pb, sa, sb + 1, best_of, final_set, _next_server_after_set(a_serves, ga, gb))
+        won = set_winner(ga, gb, tb_to)
+        if won is not None:
+            return match_win(pa, pb, sa + won, sb + (not won), best_of, final_set, _next_server_after_set(a_serves, False))
         if tb_to is not None and ga == 6 and gb == 6:  # tiebreak: A wins the set 7-6 or loses it 6-7
             w = tiebreak_win(pa, pb, 0, 0, a_serves, tb_to)
-            nxt = _next_server_after_set(a_serves, 7, 6)
+            nxt = _next_server_after_set(a_serves, True)
             return w * match_win(pa, pb, sa + 1, sb, best_of, final_set, nxt) + (1 - w) * match_win(pa, pb, sa, sb + 1, best_of, final_set, nxt)
         if tb_to is None and ga + gb >= 60:
             return 0.5

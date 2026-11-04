@@ -7,14 +7,12 @@ at the real ask, holding to settlement, paying the taker fee. Intervals resample
 """
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
-from src.analysis import boot_means, fee, interval
+from src.analysis import fee_per_contract, load_matches, mean_ci
 
 CLEAN = Path("data/clean")
 BINS = [0, .02, .04, .06, .08, .12, .2, .8, .88, .92, .94, .96, .98, 1]
-FEE = np.vectorize(lambda p: fee(100, p) / 100)
 
 
 def samples(m):
@@ -53,21 +51,19 @@ def table(r, when):
     """Per price bucket: rows, matches, average price, win rate, gap (win rate - mid) and net (buy at ask, hold, taker fee), all in cents with 95% CI."""
     r = r[(r.when == when) & r.ask.notna()].copy()
     r["gap"] = r.y - r.q
-    r["net"] = r.y - r.ask - FEE(r.ask.clip(0, 1))
+    r["net"] = r.y - r.ask - fee_per_contract(r.ask.clip(0, 1))
     r["bucket"] = pd.cut(r.q, BINS, include_lowest=True)
     out = []
     for b, d in r.groupby("bucket", observed=True):
         row = {"when": when, "bucket": str(b), "rows": len(d), "matches": d.event_ticker.nunique(), "avg_price_c": d.q.mean() * 100, "win_rate_c": d.y.mean() * 100}
         for col in ("gap", "net"):
-            pt, dr = boot_means(d, {"m": np.ones(len(d), bool)}, seed=3, col=col)
-            t = interval(pt, dr).iloc[0]
-            row.update({f"{col}_c": t["mean"], f"{col}_lo": t.lo, f"{col}_hi": t.hi})
+            row.update(dict(zip((f"{col}_c", f"{col}_lo", f"{col}_hi"), mean_ci(d, col, seed=3))))
         out.append(row)
     return pd.DataFrame(out)
 
 
 if __name__ == "__main__":
-    m = pd.read_csv(CLEAN / "phase1_matches.csv", parse_dates=["start", "end"])
+    m = load_matches()
     r = pd.concat([samples(m), start_rows(m)], ignore_index=True)
     t = pd.concat([table(r, "start"), table(r, "play")], ignore_index=True)
     t.to_csv(CLEAN / "longshots.csv", index=False)

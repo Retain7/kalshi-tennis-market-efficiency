@@ -1,18 +1,17 @@
 """Deep dive on "reversal" jumps: a jump against the previous jump of the same match within 12 minutes.
 
-Usage: python -m src.reversals -> data/clean/reversal_{sweep,splits,economics}.csv
-Finding so far (docs/phase1.md): after a reversal 3-12 minutes after the previous jump, the player who just gained is
-over-priced by about 1.4 cents at 60 s; the gap closes by 180 s.
+Usage: python -m src.reversals -> data/clean/reversal_{sweep,splits,economics,backtest,maker}.csv
+Finding (docs/phase1.md, docs/strategy.md): after a reversal 3-12 minutes after the previous jump, the player who just
+gained is over-priced by about 1.4 cents at 60 s (measured against the last trade price), but buying the other side at
+the real ask costs more than that in spread and fees, as a taker (backtest) and as a resting order (maker replay).
 """
-import gzip
-import json
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
-from src.analysis import PRIMARY, boot_means, fee, interval
-from src.kalshi import RAW
+from src.analysis import PRIMARY, boot_means, fee_per_contract, interval, mean_ci
+from src.kalshi import load_trades
 
 CLEAN = Path("data/clean")
 MAX_SPREAD = 0.03  # trade only when the combined book at order time is at most 3 cents wide (median is 1 cent)
@@ -40,13 +39,6 @@ def reversal_events():
     j["half"] = np.where(j.start < j.start.median(), "train (first half of dates)", "test (second half)")
     j["vol"] = pd.qcut(j.win_volume, 3, labels=["low volume", "mid volume", "high volume"])
     return j
-
-
-def mean_ci(x, col):
-    """Mean of `col` over events x in cents with a match-clustered 95% CI. Output: (mean, lo, hi)."""
-    pt, dr = boot_means(x, {"m": np.ones(len(x), bool)}, seed=3, col=col)
-    t = interval(pt, dr).iloc[0]
-    return t["mean"], t.lo, t.hi
 
 
 def run_reversals():
@@ -81,17 +73,17 @@ def run_reversals():
     for name, lab in splits.items():
         for lv in pd.Series(lab).dropna().unique():
             x = r[(lab == lv).values]
-            rows.append({"split": name, "level": str(lv), "n": len(x), "matches": x.event_ticker.nunique(), **dict(zip(("mean_cents", "lo", "hi"), mean_ci(x, "resid")))})
+            rows.append({"split": name, "level": str(lv), "n": len(x), "matches": x.event_ticker.nunique(), **dict(zip(("mean_cents", "lo", "hi"), mean_ci(x, "resid", seed=3)))})
     pd.DataFrame(rows).to_csv(CLEAN / "reversal_splits.csv", index=False)
 
     # Betting against the gainer = buying the other side at 1-q: profit per contract = q - y.
     q = r[f"q{delay}"]
-    ex, lo, hi = mean_ci(r.assign(resid=r.q30 - r.q180), "resid")  # price-only version: buy at 30 s, sell at 180 s
+    ex, lo, hi = mean_ci(r.assign(resid=r.q30 - r.q180), "resid", seed=3)  # price-only version: buy at 30 s, sell at 180 s
     gross = -r.resid.mean() * 100
-    taker, maker = (np.mean([fee(100, 1 - x, maker=m) / 100 for x in q]) * 100 for m in (False, True))
+    taker, maker = (np.mean(fee_per_contract(1 - q, maker=m)) * 100 for m in (False, True))
     eco = pd.DataFrame([{"events": len(r), "gross_cents": gross, "taker_fee_cents": taker, "maker_fee_cents": maker, "net_taker_cents": gross - taker,
                          "net_maker_cents_if_filled": gross - maker, "exit_gross_cents": ex, "exit_lo": lo, "exit_hi": hi,
-                         "exit_taker_fees_cents": np.mean([(fee(100, 1 - a) + fee(100, 1 - b)) / 100 for a, b in zip(r.q30, r.q180)]) * 100}])
+                         "exit_taker_fees_cents": np.mean(fee_per_contract(1 - r.q30) + fee_per_contract(1 - r.q180)) * 100}])
     eco.to_csv(CLEAN / "reversal_economics.csv", index=False)
     print(pd.DataFrame(rows).round(2).to_string()); print(eco.round(2).T.to_string())
 
@@ -119,8 +111,8 @@ def backtest_trades(j, size, window, entry, exit_, cls="reversal_3plus"):
     else:
         o = at(exit_)
         t["got"] = np.where(t.up, 1 - o.ask.reindex(t.index), o.bid.reindex(t.index))
-        t["exit_fee"] = [fee(100, g) / 100 if g == g else np.nan for g in t.got]
-    t["fee"] = np.array([fee(100, c) / 100 if c == c else np.nan for c in t.cost]) + t.exit_fee
+        t["exit_fee"] = [fee_per_contract(g) if g == g else np.nan for g in t.got]
+    t["fee"] = np.array([fee_per_contract(c) if c == c else np.nan for c in t.cost]) + t.exit_fee
     t = t.dropna(subset=["cost", "got", "fee"])
     t = t[(e.ask - e.bid).reindex(t.index).between(0, MAX_SPREAD)]  # skip crossed or wide books (stale or thin quotes), known at order time
     return t.assign(gross_cents=(t.got - t.cost) * 100, fee_cents=t.fee * 100, net_cents=(t.got - t.cost - t.fee) * 100).reset_index()[
@@ -145,7 +137,7 @@ def run_backtest():
                     for half, d in [("all", t)] + list(t.groupby("half")):
                         out = {"jump_size": size, "entry_s": entry, "exit": ex, "class": cls, "dates": half, "trades": len(d), "matches": d.event_ticker.nunique(),
                                "gross_cents": d.gross_cents.mean(), "fee_cents": d.fee_cents.mean()}
-                        out["net_cents"], out["lo"], out["hi"] = mean_ci(d.assign(net=d.net_cents / 100), "net")
+                        out["net_cents"], out["lo"], out["hi"] = mean_ci(d.assign(net=d.net_cents / 100), "net", seed=3)
                         rows.append(out)
     res = pd.DataFrame(rows)
     res.to_csv(CLEAN / "reversal_backtest.csv", index=False)
@@ -158,14 +150,8 @@ def tape_a_frame(ta, tb):
 
     A taker buying A's Yes, or buying B's No, buys A; a trade in B's market at price p is a trade in A at 1 - p.
     """
-    rows = []
-    for tk, flip in ((ta, False), (tb, True)):
-        d = json.loads(gzip.decompress((RAW / "trades" / f"{tk}.json.gz").read_bytes()))
-        for r in d:
-            p, yes = float(r["yes_price_dollars"]), r["taker_side"] == "yes"
-            rows.append((r["created_time"], 1 - p if flip else p, yes != flip))
-    x = pd.DataFrame(rows, columns=["t", "s", "buy"])
-    x["t"] = pd.to_datetime(x.t, format="ISO8601").dt.tz_localize(None)
+    a, b = load_trades(ta), load_trades(tb)
+    x = pd.concat([pd.DataFrame({"t": a.t, "s": a.yes, "buy": a.taker_yes}), pd.DataFrame({"t": b.t, "s": 1 - b.yes, "buy": ~b.taker_yes})], ignore_index=True)
     return x.sort_values("t", kind="mergesort")
 
 
@@ -194,10 +180,10 @@ def maker_backtest(j, size=8, window=2, entry=60, wait=120, cls="reversal_3plus"
             w = tp[(tp.t > r.ts) & (tp.t <= r.ts + pd.Timedelta(seconds=wait))]
             price = r.ask if r.up else r.bid
             hit = w[w.buy] if r.up else w[~w.buy]  # our offer is lifted by a buy; our bid is hit by a sell
-            ok = (lambda s, strict: (s > price) if strict else (s >= price)) if r.up else (lambda s, strict: (s < price) if strict else (s <= price))
-            touch, through = ok(hit.s, False).any(), ok(hit.s, True).any()
+            # touch: a trade at our price or better for the taker; through: strictly better than our price
+            touch, through = ((hit.s >= price).any(), (hit.s > price).any()) if r.up else ((hit.s <= price).any(), (hit.s < price).any())
             profit = (price - r.y) if r.up else ((1 - r.y) - price)  # y is the gainer's result: sold A at price (A gained), or bought A at price (B gained)
-            out.append({"event_ticker": ev, "half": r.half, "touch": touch, "through": through, "net_cents": (profit - fee(100, price, maker=True) / 100) * 100})
+            out.append({"event_ticker": ev, "half": r.half, "touch": touch, "through": through, "net_cents": (profit - fee_per_contract(price, maker=True)) * 100})
     return pd.DataFrame(out)
 
 
@@ -213,7 +199,7 @@ def run_maker():
         for half, d in [("all", t)] + list(t.groupby("half")):
             f = d[d[rule]]
             row = {"fill_rule": rule, "dates": half, "orders": len(d), "fills": len(f), "fill_rate": len(f) / len(d)}
-            row["net_per_fill"], row["lo"], row["hi"] = mean_ci(f.assign(net=f.net_cents / 100), "net")
+            row["net_per_fill"], row["lo"], row["hi"] = mean_ci(f.assign(net=f.net_cents / 100), "net", seed=3)
             row["net_per_order"] = f.net_cents.sum() / len(d)
             rows.append(row)
     res = pd.DataFrame(rows)

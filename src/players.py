@@ -1,6 +1,6 @@
 """Per-player calibration of the start-of-match price: do players priced at X% win about X% of the time?
 
-Usage: python -m src.players -> data/clean/start_price_{buckets,players}.csv and figures/start_price_{players,over_time}.png
+Usage: python -m src.players -> data/clean/start_price_{buckets,players}.csv and figures/start_price_players.png
 """
 import glob
 from pathlib import Path
@@ -11,11 +11,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.analysis import COLORS, boot_means, interval
+from src.analysis import COLORS, load_matches, mean_ci
 
 CLEAN, FIG = Path("data/clean"), Path("figures")
 TOP_RANK, MIN_MATCHES = 40, 15  # "top 40" = median ATP rank since 2025-06; a player needs this many matches in the data
-ROLL = 15  # matches in the rolling window of the over-time chart
 
 
 def ranks():
@@ -33,7 +32,7 @@ def player_matches():
     Output columns: event_ticker, date, player, q (his price), y (1 if he won), resid = y - q. The price is known
     live (no look-ahead). Each match gives two rows, one per player, with mirror-image numbers.
     """
-    m = pd.read_csv(CLEAN / "phase1_matches.csv", parse_dates=["start"]).dropna(subset=["pre_mid30"])
+    m = load_matches().dropna(subset=["pre_mid30"])
     a = np.where(m.a_won, m.winner_name, m.loser_name)
     b = np.where(m.a_won, m.loser_name, m.winner_name)
     base = m[["event_ticker"]].assign(date=m.start.dt.floor("D"))
@@ -48,9 +47,8 @@ def pooled_buckets(rows):
     f = rows[rows.q >= 0.5]
     out = []
     for b, d in f.groupby(pd.cut(f.q, [.5, .6, .7, .8, .9, 1.0]), observed=True):
-        pt, dr = boot_means(d, {"m": np.ones(len(d), bool)}, seed=5)
-        t = interval(pt, dr).iloc[0]
-        out.append({"favorite_price": str(b), "matches": len(d), "avg_price": d.q.mean(), "win_rate": d.y.mean(), "gap_cents": t["mean"], "lo": t.lo, "hi": t.hi})
+        gap, lo, hi = mean_ci(d, "resid", seed=5)
+        out.append({"favorite_price": str(b), "matches": len(d), "avg_price": d.q.mean(), "win_rate": d.y.mean(), "gap_cents": gap, "lo": lo, "hi": hi})
     return pd.DataFrame(out)
 
 
@@ -59,9 +57,8 @@ def player_table(rows, top, rk):
     out = []
     for p in top:
         r = rows[rows.player == p]
-        pt, dr = boot_means(r, {"m": np.ones(len(r), bool)}, seed=6)
-        t = interval(pt, dr).iloc[0]
-        out.append({"player": p, "rank": rk[p], "matches": len(r), "avg_price": r.q.mean(), "win_rate": r.y.mean(), "gap_cents": t["mean"], "lo": t.lo, "hi": t.hi})
+        gap, lo, hi = mean_ci(r, "resid", seed=6)
+        out.append({"player": p, "rank": rk[p], "matches": len(r), "avg_price": r.q.mean(), "win_rate": r.y.mean(), "gap_cents": gap, "lo": lo, "hi": hi})
     return pd.DataFrame(out).sort_values(["rank", "player"], kind="mergesort").reset_index(drop=True)
 
 
@@ -87,28 +84,17 @@ def heterogeneity(rows, top, perms=2000, seed=0):
     return {"players": len(top), "spread_cents": obs[1] * 100, "spread_if_chance_cents": np.median(null[:, 1]) * 100, "p_value": (null[:, 0] >= obs[0]).mean()}
 
 
-def plot(tab, rows):
-    """Write figures/start_price_players.png (dot plot with CIs) and start_price_over_time.png (rolling gap per player)."""
+def plot(tab):
+    """Write figures/start_price_players.png: per top player, win rate minus average start price with a 95% CI."""
     fig, ax = plt.subplots(figsize=(8, 11))
     y = np.arange(len(tab))[::-1]
     ax.errorbar(tab.gap_cents, y, xerr=[tab.gap_cents - tab.lo, tab.hi - tab.gap_cents], fmt="o", ms=4, lw=1, color=COLORS[0])
     ax.axvline(0, color="#888", lw=1)
     ax.set_yticks(y, [f"{p} ({int(r)}, {m} matches)" for p, r, m in zip(tab.player, tab["rank"], tab.matches)], fontsize=8)
-    ax.set_xlabel("win rate minus average start price, cents  (right = he won more often than the price implied)")
+    ax.set_xlabel("win rate minus average start price, cents (right = won more often than the price implied)", fontsize=9)
     ax.set_title("Do the opening odds match how often each player wins? 95% CI", fontsize=10)
     ax.spines[["top", "right"]].set_visible(False)
     fig.tight_layout(); fig.savefig(FIG / "start_price_players.png", dpi=130); plt.close(fig)
-
-    fig, axes = plt.subplots(5, 8, figsize=(22, 12), sharey=True)
-    for a, p in zip(axes.flat, tab.player):
-        r = rows[rows.player == p].reset_index(drop=True)
-        a.axhline(0, color="#888", lw=0.8)
-        a.plot(r.index + 1, r.resid.rolling(ROLL).mean() * 100, color=COLORS[0], lw=1.4)
-        a.set_title(f"{p} ({int(tab.set_index('player').loc[p, 'rank'])})", fontsize=8); a.tick_params(labelsize=7); a.spines[["top", "right"]].set_visible(False)
-    for a in list(axes.flat)[len(tab):]:
-        a.axis("off")
-    fig.suptitle(f"Win rate minus start price (cents), average of the last {ROLL} matches (x = match number, oldest left)", fontsize=11)
-    fig.tight_layout(); fig.savefig(FIG / "start_price_over_time.png", dpi=110); plt.close(fig)
 
 
 def run_players():
@@ -119,7 +105,7 @@ def run_players():
     pool, tab = pooled_buckets(rows), player_table(rows, top, rk)
     pool.to_csv(CLEAN / "start_price_buckets.csv", index=False)
     tab.to_csv(CLEAN / "start_price_players.csv", index=False)
-    plot(tab, rows[rows.player.isin(top)])
+    plot(tab)
     print(pool.round(3).to_string()); print(heterogeneity(rows, top))
     print("players with CI excluding 0:", int(((tab.lo > 0) | (tab.hi < 0)).sum()), "of", len(tab), "| median CI half-width (cents):", round(((tab.hi - tab.lo) / 2).median(), 1))
 

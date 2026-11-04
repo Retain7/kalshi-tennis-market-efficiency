@@ -46,6 +46,5 @@ Same test, same matches (about 2,890), each feature A minus B over the last 5 ma
 - Form uses a Markov "deserved" result that treats every match as best-of-3 (best-of-5 is 100x slower and this only ranks performances).
 - Twelve tests in total (eight winner tests, four movement settings). The only ones with a 95% interval excluding zero are the pre-match movement (about 0.03 cents) and surface edge making predictions worse, so no multiple-testing adjustment changes the conclusion.
 
-## Questions for you
-1. **Context:** the live logs from tomorrow are the next new data; order agreed: first check how fresh and wide the real book is around reversals, then whether live pressure predicts moves better than the delayed data used here. **Question:** anything to add to what I record besides your notes? (a) No. (b) Also record 30-second price snapshots of the nearest tournaments' pre-match markets.
-2. **Context:** the live order-book logs from tomorrow are the next new data. **Question:** what next with them? (a) First check how fresh and wide the real book is around reversals. (b) First look at whether live pressure predicts moves better than the delayed candle data used here.
+## Questions for you (status 2026-11-03)
+**Context:** the buying-pressure result in play uses delayed candle data. The live order-book logger (`src/live.py`, `docs/strategy.md`) would show whether fresher data changes it, but it has not yet collected a live day. **Question (open):** when the logger has run, what first? (a) Check how fresh and wide the real book is around reversals. (b) Check whether live pressure predicts moves better than the delayed data used here. Anything to add to what the logger records besides your notes?

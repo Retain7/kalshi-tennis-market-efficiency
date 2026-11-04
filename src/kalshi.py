@@ -1,11 +1,13 @@
 """Pull and save Kalshi ATP match-winner markets and their 1-minute price history.
 
 Usage (from the project root):
-    python -m src.kalshi markets   # list every settled market, save raw JSON
-    python -m src.kalshi candles   # pull 1-minute candles for each market
+    python -m src.kalshi markets [SERIES ...]   # list every settled market of each series, save raw JSON
+    python -m src.kalshi candles [SERIES ...]   # pull 1-minute candles for each market
+With no series given, the ATP tour-level series in SERIES is used. Naming a series (for example KXWTAMATCH) downloads that one
+instead and does not change what the analysis code reads.
 
 Everything is saved untouched under data/raw/kalshi/. Files that already exist are
-never downloaded again.
+never downloaded again. The trade tape is pulled by src/trades.py; `load_trades` here reads it back.
 """
 import calendar
 import gzip
@@ -15,6 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import pandas as pd
 import requests
 
 BASE = "https://external-api.kalshi.com/trade-api/v2"
@@ -51,8 +54,8 @@ def get(path, **params):
     raise RuntimeError(f"giving up on {path}")
 
 
-def pull_markets():
-    """Download every settled market for each series in SERIES.
+def pull_markets(series_list=None):
+    """Download every settled market for each series in `series_list` (default: SERIES).
 
     Output: data/raw/kalshi/markets_<series>_<source>.json, one list of market dicts per
     file. Two sources are needed: Kalshi moves markets settled before a cutoff date (see
@@ -60,7 +63,7 @@ def pull_markets():
     older ones from /historical/markets. Skips files that already exist.
     """
     RAW.mkdir(parents=True, exist_ok=True)
-    for series in SERIES:
+    for series in series_list or SERIES:
         for source, path, extra in [("live", "/markets", {"status": "settled"}),
                                     ("historical", "/historical/markets", {})]:
             out = RAW / f"markets_{series}_{source}.json"
@@ -77,16 +80,17 @@ def pull_markets():
             print(out, len(markets))
 
 
-def load_markets():
-    """Load all saved raw market files into one list of dicts.
+def load_markets(series_list=None):
+    """Load the saved raw market files of the given series (default: SERIES) into one list of dicts.
 
-    Output: list of market dicts, each with extra keys `series` and `source`
-    ("live" or "historical"). A ticker found in both sources keeps the live copy.
+    Output: list of market dicts, each with extra keys `series` and `source` ("live" or "historical").
+    Files are read in name order, so a ticker found in both sources keeps the historical copy; the two copies are
+    identical except for `open_interest` (checked on all 244 ATP tickers that appear in both).
     """
     seen, rows = set(), []
     for f in sorted(RAW.glob("markets_*.json")):
         _, series, source = f.stem.split("_")
-        if series not in SERIES:
+        if series not in (series_list or SERIES):
             continue
         for m in json.loads(f.read_text()):
             if m["ticker"] not in seen:
@@ -95,8 +99,22 @@ def load_markets():
     return rows
 
 
-def pull_candles():
-    """Download 1-minute candles (yes bid/ask OHLC, trade price, volume) for tour-level markets.
+def load_trades(ticker):
+    """Load one market's saved trade tape.
+
+    Input: market ticker. Output: DataFrame with columns t (UTC, naive), yes (price of the Yes contract, dollars),
+    n (contracts), taker_yes (True if the taker bought Yes, False if the taker bought No; a No buy is a sale of Yes).
+    Sorted by (t, trade id) so trades with the same timestamp always keep the same order.
+    """
+    d = json.loads(gzip.decompress((RAW / "trades" / f"{ticker}.json.gz").read_bytes()))
+    x = pd.DataFrame({"t": pd.to_datetime([r["created_time"] for r in d], format="ISO8601").tz_localize(None),
+                      "yes": [float(r["yes_price_dollars"]) for r in d], "n": [float(r["count_fp"]) for r in d],
+                      "taker_yes": [r["taker_side"] == "yes" for r in d], "id": [r["trade_id"] for r in d]})
+    return x.sort_values(["t", "id"], kind="mergesort").drop(columns="id").reset_index(drop=True)
+
+
+def pull_candles(series_list=None):
+    """Download 1-minute candles (yes bid/ask OHLC, trade price, volume) for every market of the given series (default: SERIES).
 
     Output: data/raw/kalshi/candles/<ticker>.json.gz (gzip-compressed API response, content unchanged). The window runs from market open to one
     hour after settlement. Kalshi only emits a candle for minutes with a change, so the
@@ -123,8 +141,8 @@ def pull_candles():
 
     # 8 threads hit HTTP 429 on the historical endpoint, so use 3.
     with ThreadPoolExecutor(3) as pool:
-        list(pool.map(one, load_markets()))
+        list(pool.map(one, load_markets(series_list)))
 
 
 if __name__ == "__main__":
-    {"markets": pull_markets, "candles": pull_candles}[sys.argv[1]]()
+    {"markets": pull_markets, "candles": pull_candles}[sys.argv[1]](sys.argv[2:] or None)
