@@ -1,0 +1,20 @@
+# Config for the draw-structure project. Only values used so far (P1). Scope and fee multipliers are set from verified data, see RESEARCH_LOG.md.
+seed: 42
+
+kalshi:
+  base_url: "https://external-api.kalshi.com/trade-api/v2"
+  max_retries: 8
+  backoff_base_s: 1.0
+  # Outright (tournament winner) series found in discovery. Events are selected by title, see src/tdm/io/kalshi_ingest.py.
+  outright_series: [KXATP, KXWTA, KXFOWOMENSINGLES, KXWMENSINGLES, KXWWOMENSINGLES, KXUSOMENSINGLES, KXUSOWOMENSINGLES, KXMADMEN, KXMADWOMEN,
+                    KXMCMMEN, KXATPFINALS, KXWTAFINALS, KXAOMENSINGLES, KXQOWOMENSINGLES, KXO13MENSINGLES, KXROMENSSINGLES, KXQEMOMENSSINGLES,
+                    KXDDFWOMENSINGLES, KXDDFMENSINGLES, KXATPIWO, KXWTAIWO]
+  match_series: [KXATPMATCH, KXWTAMATCH]
+
+# Fee type and multiplier per series come from GET /series (verified 2026-11-26). The fee FORMULA is not verified yet (the official fee-schedule
+# page returned HTTP 429 and the API docs do not state it); do not use the spec's formula until RESEARCH_LOG.md says it is verified.
+fees:
+  from_series_metadata: true
+
+kill:
+  min_tournaments: 10
