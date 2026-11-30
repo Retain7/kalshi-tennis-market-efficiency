@@ -7,6 +7,7 @@ import json
 import os
 import re
 import unicodedata
+from pathlib import Path
 
 import pandas as pd
 
@@ -38,7 +39,7 @@ def markets():
     rows = {}
     for s in ('ATP', 'ATPCHALLENGER'):
         for f in ('historical', 'live'):  # a ticker in both files differs only in open_interest; the later (live) copy wins -> dedupes
-            for m in json.load(open(f'{RAW}kalshi/markets_KX{s}MATCH_{f}.json')):
+            for m in json.loads(Path(f'{RAW}kalshi/markets_KX{s}MATCH_{f}.json').read_text()):
                 rows[m['ticker']] = dict(  # keeps only needed columns: drops expiration_value (copy of result) and subtitle (empty)
                     ticker=m['ticker'], event=m['event_ticker'], series=s, uuid=m.get('custom_strike', {}).get('tennis_competitor'),
                     name=canon(m['yes_sub_title']),  # unify spellings (Set 3)
@@ -67,7 +68,7 @@ def kalshi():
     m = markets()
     empty = set()
     for t in m.ticker[m.series.eq('ATP')]:  # only ATP has saved trade files
-        if not json.load(gzip.open(f'{RAW}kalshi/trades/{t}.json.gz')):
+        if not json.loads(gzip.decompress(Path(f'{RAW}kalshi/trades/{t}.json.gz').read_bytes())):
             empty.add(t)  # market with zero trades: no information, removed
     cs = []
     for t in m.ticker[m.series.eq('ATP') & ~m.ticker.isin(empty)]:

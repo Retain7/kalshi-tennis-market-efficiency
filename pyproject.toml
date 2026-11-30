@@ -5,3 +5,6 @@ line-length = 200  # analysis code keeps one idea per line, so lines are long; 2
 [tool.ruff.lint]
 select = ["F", "E9", "E501", "B", "SIM115"]  # real bugs (unused or undefined names, loop-variable closures, unclosed files) plus runaway line length
 ignore = ["B905"]  # zip() without strict=: every zip here pairs equal-length columns
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]  # tests import tdm.* the same way the scripts do

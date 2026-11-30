@@ -7,3 +7,5 @@ __pycache__/
 .ipynb_checkpoints/
 .ruff_cache/
 
+data/processed/kalshi/*.csv.gz
+data/processed/eligibility/*.csv.gz

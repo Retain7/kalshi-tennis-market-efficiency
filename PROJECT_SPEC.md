@@ -224,6 +224,8 @@ These require no strength model. Violations net of fees and spreads are true arb
 | C4 | Players $a$, $b$ in the same current match: $P_a^{\text{title}} + P_b^{\text{title}} \le 1$ | Buy No on both if the sum of bids exceeds 1 plus fees. |
 | C5 | Top-half title probabilities plus bottom-half title probabilities $= 1$ | Same structure as C1 and C2, applied by half. |
 
+> **Planner note (2026-11-29): the buy-Yes-on-every-player test is dropped (user's judgement, little merit).** Affects C1 (buy-Yes), the Yes side of C5, and Analysis C step 1 for those constraints. Text kept; C2 and the buy-No side stay. Code and figures kept.
+
 Notes:
 
 1. C3 locks capital until the outright settles, even though the match settles early. Record lock-up duration and compute return per day of capital.
@@ -549,10 +551,52 @@ For each event and each remaining player $j$:
 3. Pooled regression of actual change on implied change, by horizon and by group (direct, indirect, distant). Report the adjustment ratio and its half-life.
 4. Placebo test: replace the true draw with random draws that keep the same players, recompute implied changes, and confirm the true draw explains market moves better than placebo draws. Report the distribution of placebo $R^2$ against the true $R^2$.
 
+#### H.1 Price move on elimination, model-free yardstick (added 2026-11-29, user-directed)
+
+Extension of H (event study of price adjustment after a match result) and of G (in-play co-movement).
+
+1. Yardstick: after player W beats L, W's fair title price = W's title price / W's match price, both at a reference time before the result. Match price = average of W's match midpoint and 1 minus L's.
+2. Event time = match-market close. Reference = 3 h before close, or the scheduled start once that is decided (D20 = Kalshi milestone start).
+3. Data: 1-minute outright and match candles, draws, eligibility-table elimination rule (clean settlements only; middle-value settlements excluded).
+4. Eligibility: winner's title quote two-sided at the reference and at 5 min before and after the close. Current practice: two-sided, any age, with the fresh (under 5 min old) count alongside; which is the main rule is pending the user's answer on quote rule (D28 in DECISIONS.md).
+   - Selection: the implied value is defined for 1,559 of 2,397 winner rows; 94% of the missing rows are early rounds, so results cover later rounds. Players going one-sided before +60 min drop out; report the dropout share.
+5. Pre-registered metrics:
+   - (1) gap = title midpoint minus implied value at +5, +60, +120 min;
+   - (2) adjustment ratio = slope of actual on implied move, by round and fresh vs stale;
+   - (3) reversal = share of jumps of $0.02 or more retracing half or more;
+   - (4) group moves for next-round opponent, same quarter, same half, other half.
+6. Inference: events as clusters, wild cluster bootstrap. Two tests, Holm-corrected: the winner's gap at +60 min (labelled exploratory, pending the user's answer on D27: the idea came from looking at 27 of the 31 events) and the next-round opponent test in 10. Summaries use means (event-clustered errors) and the share of changes of at least $0.01; medians are uninformative because prices move in $0.005 steps and 35-65% of changes are zero.
+7. Risks: close is only a proxy for match end; stale and one-sided quotes (59% of winner quotes one-sided); ratio biased toward zero by noisy prices; news from other matches in the window; gap (about 1 cent) is inside the bid-ask gap and fees.
+8. Log every variant tried. Variants so far: 5-min reference (uninformative), both-player match price, 3-hour reference (main), fresh-only.
+9. Exploratory result (descriptive, not the test; first run on 27 events, 695 usable wins, 3-hour reference; current data 31 events, 804 wins, figures being refreshed):
+   - Median gap -0.7 cents at +5 min (event-bootstrap -1.0 to -0.5), unchanged through +120 min; 26 of 27 event medians negative.
+   - Adjustment ratio 0.74 (0.62 to 0.87); 0.87 with fresh quotes only, 0.43 with stale. By round at +60 min: early rounds 0.14, round of 16 0.63, quarterfinal 0.82, semifinal 0.90.
+   - Of 306 jumps of at least $0.02: median retracement 0; 4% retrace half or more by +30 min, 10% by +120.
+   - 95% of the move to +5 min had already happened 5 min before close (jumps occur during the match).
+   - Bid-ask gap after close median $0.02. Title volume within +-60 min median about 2,100 contracts. (Other players: see 10; the earlier "$0.00" figure was a single pooled median and is superseded.)
+   - Researcher's reading: no over-reaction or snap-back shown; winners end about 0.6-0.7 cents below price-implied value, concentrated in stale quotes and early rounds.
+   - Current data (31 events, 804 wins): winner gap at +60 -$0.0106 (798, exploratory); by title price under 0.02 -$0.0004, 0.15 or more -$0.0183; winner buyer edge at the ask -$0.0043, net of fee -$0.0178. Opponent: price +$0.0091 from -180 to -5 min, -$0.0002 from -5 to +5, +$0.0031 from +5 to +60 (no jump at the close). Signed move at +60 +$0.0164 (139 closes, time-matched placebo; uniform +$0.0116, 147); a positive signed move is also what an efficient market gives, so it shows prices react, not a misprice. Buyer edge versus implied value at the ask -$0.0146, net -$0.0415, assuming the winner is known at the reference (optimistic bound). Winner gap by match price tracks 1/match price (noisy-denominator artefact risk, unresolved). The 27/695 figures are superseded; details in STATUS.md.
+10. Other players (observation, D22, D25, D26 = A; no expected-move sizing):
+   - Groups from the draw: next-round opponent, same quarter, same half, other half, whole remaining field; winner = positive control.
+   - Grid: every minute -30..+30 around match-market close, then every 5 min to +120. Last candle carried forward; quote age recorded. Every metric for all two-sided quotes and for two-sided quotes under 5 min old.
+   - Per player and event: title-price change from the reference; largest rise and fall within +-120 min and their minute; whether the quote changed each minute.
+   - Placebo: fake close times in the same event, at least 60 min from any real close, same players, drawn to match the real close-hour distribution (real closes are 72% in 12-24 UTC, earlier placebos only 42%); shown as a band on every figure. Whether this time-matched placebo is the main comparison or a logged variant for the opponent test is pending the user's answer (D29).
+   - Figures: median path with middle-half band per group; share of quotes updated per minute by group; one event with all remaining players around one close (style of `data_visualization/market_description/price_paths_example.png`).
+   - Second formal test: next-round opponent's move to +60 min times +1 if the winner's pre-match price is below 0.5 (upset, opponent should rise), else -1, versus the same statistic at placebo times. One-sided, event bootstrap, Holm correction together with the winner's +60 gap test. Offset (+60), quote rule (two-sided, under 5 min old) and the 0.5 cut-off are fixed before running; variants logged.
+
 ### I. Lead-lag (H5)
 
 1. On 1-minute data, regress outright residual changes on lagged match price changes, and match price changes on lagged outright residual changes.
 2. Report which direction has predictive power, by lag.
+
+#### I.1 Do match prices move outright prices with a delay, and is it tradable? (added 2026-11-29, user-requested)
+
+Uses the I regression with the G cumulative-response curve; clusters by event.
+1. Data: 1-minute candles, both players of live matches (match open to close), outright and match markets, same quote rules as H.1 (two-sided; fresh = under 5 min old). Outright trade records exist (1.15M trades, 1,408 tickers). Result so far (fresh two-sided): cumulative response at lag 10 is 0.142 (CI 0.123-0.161), placebo 0.016; lags 1-10 are 66% of it; lead check failed (-0.009). Changes-only variant: delayed part 0.224 [0.193, 0.254]; trades-only 0.101 [0.056, 0.147]. Simulation shows changes-only removes the stale-quote artefact but overstates a true delay about 2x. Qualified verdict: a delayed part exists beyond stale quotes, size uncertain (about 0.07-0.17 per $1 of match move); see D31. Moves of $0.43 or more in one minute: 16 in all live windows, 14 of them quote artefacts. Trading check: enter at the first ask after the signal minute; threshold/hold grid fixed before running.
+2. Regression: outright title change on match-price changes at lags 0-10 min; report the cumulative response by lag with event-clustered intervals.
+3. Trading check: after a match-price move at or above a threshold, buy the outright at the ask, sell at the bid h minutes later; quotes two-sided and under 5 min old; subtract the Kalshi fee (verified by the user, D9: taker ceil(0.07*C*P*(1-P)), maker ceil(0.0175*C*P*(1-P)), to the cent). Order size and taker vs maker pending the user's answer (D30). Threshold and h chosen on earlier events, tested on later events (time split fixed before running).
+4. Quote age: requiring outright quotes under 5 min old keeps only minutes when the outright has just updated, so the lag test is also run on all quote ages, reporting how one-sided books are handled. Whether an old outright ask was fillable needs outright trade records (coder to check whether downloaded; otherwise state candles only).
+5. Risks: stale outright quotes (6% of open minutes see a new candle), one-sided books (72%), no depth so fills are unproven, fees large against $0.01-0.02 gaps, few clusters, threshold/h search is multiple testing (log all tried).
 
 ### J. Strategy backtest (H6)
 

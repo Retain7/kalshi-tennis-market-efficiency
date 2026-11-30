@@ -12,6 +12,7 @@ import requests
 
 BASE = 'https://external-api.kalshi.com/trade-api/v2'
 SESSION = requests.Session()
+PACE_S = 0.05  # pause after each successful request; a caller that must stay at 1 request per second sets this to 1.0
 
 
 def get(path, retries=8, base_s=1.0, **params):
@@ -24,7 +25,7 @@ def get(path, retries=8, base_s=1.0, **params):
             r = None
         if r is not None and r.status_code != 429 and r.status_code < 500:
             r.raise_for_status()
-            time.sleep(0.05)
+            time.sleep(PACE_S)
             return r.json()
         time.sleep(min(base_s * 2 ** attempt, 60) * (0.5 + random.random()))  # 429 may carry no Retry-After header
     raise RuntimeError(f'giving up on {path} {params}')

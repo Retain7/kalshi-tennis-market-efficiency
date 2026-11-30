@@ -1,0 +1,11 @@
+round_size,n_remaining_listed,n_remaining_two_sided,n_remaining_fresh_two_sided,buy_yes_eligible,buy_yes_eligible_two_sided,buy_yes_eligible_fresh_two_sided,minutes,round
+0.0,105597,93625,86229,44428,38624,34973,47272,"Final or later, no final market"
+1.0,369,3,3,18,0,0,360,Final started (final market exists)
+2.0,45112,44989,31340,21196,21120,12268,22544,Final
+4.0,269969,253147,188834,58620,52023,25552,65994,Semifinal
+8.0,614743,524707,351082,65357,38102,9030,84266,Quarterfinal
+16.0,1076157,654980,382363,43820,3537,116,77371,Round of 16
+32.0,2015193,813895,397107,23480,0,0,84345,Round of 32
+64.0,2764457,764650,372043,7704,0,0,84342,Round of 64
+128.0,1493001,371762,167961,0,0,0,40857,Round of 128
+256.0,32927099,14907036,3407932,0,0,0,1726199,Before first match

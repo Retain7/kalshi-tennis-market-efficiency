@@ -1,0 +1,31 @@
+group,kind,rows,two_sided_at_reference,kept,sample,dropped,dropout_share
+next-round opponent,placebo,2030,667,644,all two-sided,23,0.03448275862068961
+next-round opponent,real,406,169,165,all two-sided,4,0.023668639053254448
+next-round opponent,time-matched placebo,2030,646,616,all two-sided,30,0.04643962848297212
+other half,placebo,235510,39573,37887,all two-sided,1686,0.04260480630733077
+other half,real,47102,10005,9624,all two-sided,381,0.03808095952023993
+other half,time-matched placebo,235510,34938,32979,all two-sided,1959,0.056070753906920845
+same half,placebo,116185,19436,18589,all two-sided,847,0.043578925704877536
+same half,real,23237,4748,4462,all two-sided,286,0.06023588879528219
+same half,time-matched placebo,116185,17170,16202,all two-sided,968,0.05637740244612699
+same quarter,placebo,100120,15258,14581,all two-sided,677,0.044370166470048544
+same quarter,real,20024,3669,3424,all two-sided,245,0.06677568819841917
+same quarter,time-matched placebo,100120,13329,12548,all two-sided,781,0.05859404306399585
+winner,placebo,11990,3876,3740,all two-sided,136,0.03508771929824561
+winner,real,2398,873,849,all two-sided,24,0.027491408934707917
+winner,time-matched placebo,11990,3686,3522,all two-sided,164,0.044492674986435166
+next-round opponent,placebo,2030,399,271,fresh two-sided,128,0.3208020050125313
+next-round opponent,real,406,112,89,fresh two-sided,23,0.2053571428571429
+next-round opponent,time-matched placebo,2030,413,315,fresh two-sided,98,0.23728813559322037
+other half,placebo,235510,22715,14708,fresh two-sided,8007,0.3524983491085186
+other half,real,47102,5158,3722,fresh two-sided,1436,0.27840248158200853
+other half,time-matched placebo,235510,22082,16982,fresh two-sided,5100,0.23095734082057784
+same half,placebo,116185,11247,7202,fresh two-sided,4045,0.3596514626122521
+same half,real,23237,2530,1897,fresh two-sided,633,0.250197628458498
+same half,time-matched placebo,116185,10847,8315,fresh two-sided,2532,0.2334285977689684
+same quarter,placebo,100120,8788,5651,fresh two-sided,3137,0.3569640418752845
+same quarter,real,20024,1904,1413,fresh two-sided,491,0.2578781512605042
+same quarter,time-matched placebo,100120,8474,6554,fresh two-sided,1920,0.22657540712768465
+winner,placebo,11990,2202,1435,fresh two-sided,767,0.3483197093551317
+winner,real,2398,531,421,fresh two-sided,110,0.20715630885122416
+winner,time-matched placebo,11990,2309,1761,fresh two-sided,548,0.23733217843222176

@@ -1,0 +1,1051 @@
+{
+ "tourney_id": "2025-WTA-KXWWOMENSINGLES-25",
+ "event": "KXWWOMENSINGLES-25",
+ "page": "2025 Wimbledon Championships – Women's singles",
+ "slots": [
+  {
+   "slot": 1,
+   "player": "Aryna Sabalenka",
+   "player_id": 214544,
+   "seed": 1,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 2,
+   "player": "Carson Branstine",
+   "player_id": 215062,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 3,
+   "player": "Lulu Sun",
+   "player_id": 215138,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 4,
+   "player": "Marie Bouzková",
+   "player_id": 213631,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 5,
+   "player": "Emma Raducanu",
+   "player_id": 221054,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 6,
+   "player": "Mimi Xu",
+   "player_id": 259685,
+   "seed": null,
+   "entry_type": "WC",
+   "bye": false
+  },
+  {
+   "slot": 7,
+   "player": "Markéta Vondroušová",
+   "player_id": 214954,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 8,
+   "player": "McCartney Kessler",
+   "player_id": 220520,
+   "seed": 32,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 9,
+   "player": "Elise Mertens",
+   "player_id": 210722,
+   "seed": 24,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 10,
+   "player": "Linda Fruhvirtová",
+   "player_id": 222258,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 11,
+   "player": "Ann Li",
+   "player_id": 215983,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 12,
+   "player": "Viktorija Golubic",
+   "player_id": 203530,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 13,
+   "player": "Varvara Gracheva",
+   "player_id": 219875,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 14,
+   "player": "Aliaksandra Sasnovich",
+   "player_id": 205925,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 15,
+   "player": "Anna Bondár",
+   "player_id": 214388,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 16,
+   "player": "Elina Svitolina",
+   "player_id": 202494,
+   "seed": 14,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 17,
+   "player": "Paula Badosa",
+   "player_id": 211651,
+   "seed": 9,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 18,
+   "player": "Katie Boulter",
+   "player_id": 211107,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 19,
+   "player": "Solana Sierra",
+   "player_id": 221333,
+   "seed": null,
+   "entry_type": "LL",
+   "bye": false
+  },
+  {
+   "slot": 20,
+   "player": "Olivia Gadecki",
+   "player_id": 216265,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 21,
+   "player": "Anca Todoni",
+   "player_id": 223331,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 22,
+   "player": "Cristina Bucșa",
+   "player_id": 213710,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 23,
+   "player": "Kimberly Birrell",
+   "player_id": 214040,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 24,
+   "player": "Donna Vekić",
+   "player_id": 202499,
+   "seed": 22,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 25,
+   "player": "Leylah Fernandez",
+   "player_id": 220367,
+   "seed": 29,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 26,
+   "player": "Hannah Klugman",
+   "player_id": 263872,
+   "seed": null,
+   "entry_type": "WC",
+   "bye": false
+  },
+  {
+   "slot": 27,
+   "player": "Peyton Stearns",
+   "player_id": 220548,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 28,
+   "player": "Laura Siegemund",
+   "player_id": 201696,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 29,
+   "player": "Olga Danilović",
+   "player_id": 215337,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 30,
+   "player": "Zhang Shuai",
+   "player_id": 201533,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 31,
+   "player": "Elena-Gabriela Ruse",
+   "player_id": 211817,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 32,
+   "player": "Madison Keys",
+   "player_id": 201619,
+   "seed": 6,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 33,
+   "player": "Jasmine Paolini",
+   "player_id": 211148,
+   "seed": 4,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 34,
+   "player": "Anastasija Sevastova",
+   "player_id": 201545,
+   "seed": null,
+   "entry_type": "PR",
+   "bye": false
+  },
+  {
+   "slot": 35,
+   "player": "Kamilla Rakhimova",
+   "player_id": 215872,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 36,
+   "player": "Aoi Ito",
+   "player_id": 256684,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 37,
+   "player": "Eva Lys",
+   "player_id": 220332,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 38,
+   "player": "Yuan Yue",
+   "player_id": 206294,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 39,
+   "player": "Bernarda Pera",
+   "player_id": 211095,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 40,
+   "player": "Linda Nosková",
+   "player_id": 222328,
+   "seed": 30,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 41,
+   "player": "Beatriz Haddad Maia",
+   "player_id": 206242,
+   "seed": 21,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 42,
+   "player": "Rebecca Šramková",
+   "player_id": 211685,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 43,
+   "player": "Harriet Dart",
+   "player_id": 211279,
+   "seed": null,
+   "entry_type": "WC",
+   "bye": false
+  },
+  {
+   "slot": 44,
+   "player": "Dalma Gálfi",
+   "player_id": 213646,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 45,
+   "player": "Yanina Wickmayer",
+   "player_id": 201518,
+   "seed": null,
+   "entry_type": "PR",
+   "bye": false
+  },
+  {
+   "slot": 46,
+   "player": "Renata Zarazúa",
+   "player_id": 213887,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 47,
+   "player": "Yulia Putintseva",
+   "player_id": 201709,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 48,
+   "player": "Amanda Anisimova",
+   "player_id": 216153,
+   "seed": 13,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 49,
+   "player": "Diana Shnaider",
+   "player_id": 223670,
+   "seed": 12,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 50,
+   "player": "Moyuka Uchijima",
+   "player_id": 220416,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 51,
+   "player": "Diane Parry",
+   "player_id": 220348,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 52,
+   "player": "Petra Martić",
+   "player_id": 201549,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 53,
+   "player": "Viktoriya Tomova",
+   "player_id": 202600,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 54,
+   "player": "Ons Jabeur",
+   "player_id": 202460,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 55,
+   "player": "Sonay Kartal",
+   "player_id": 222661,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 56,
+   "player": "Jeļena Ostapenko",
+   "player_id": 211533,
+   "seed": 20,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 57,
+   "player": "Ashlyn Krueger",
+   "player_id": 221909,
+   "seed": 31,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 58,
+   "player": "Mika Stojsavljevic",
+   "player_id": 261963,
+   "seed": null,
+   "entry_type": "WC",
+   "bye": false
+  },
+  {
+   "slot": 59,
+   "player": "Anastasia Pavlyuchenkova",
+   "player_id": 201499,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 60,
+   "player": "Ajla Tomljanović",
+   "player_id": 201548,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 61,
+   "player": "Naomi Osaka",
+   "player_id": 211768,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 62,
+   "player": "Talia Gibson",
+   "player_id": 221883,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 63,
+   "player": "Kateřina Siniaková",
+   "player_id": 211701,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 64,
+   "player": "Zheng Qinwen",
+   "player_id": 221012,
+   "seed": 5,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 65,
+   "player": "Mirra Andreeva",
+   "player_id": 259799,
+   "seed": 7,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 66,
+   "player": "Mayar Sherif",
+   "player_id": 210886,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 67,
+   "player": "Jil Teichmann",
+   "player_id": 213525,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 68,
+   "player": "Lucia Bronzetti",
+   "player_id": 214459,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 69,
+   "player": "Hailey Baptiste",
+   "player_id": 221024,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 70,
+   "player": "Sorana Cîrstea",
+   "player_id": 201514,
+   "seed": null,
+   "entry_type": "PR",
+   "bye": false
+  },
+  {
+   "slot": 71,
+   "player": "Victoria Mboko",
+   "player_id": 239475,
+   "seed": null,
+   "entry_type": "LL",
+   "bye": false
+  },
+  {
+   "slot": 72,
+   "player": "Magdalena Fręch",
+   "player_id": 211684,
+   "seed": 25,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 73,
+   "player": "Barbora Krejčíková",
+   "player_id": 206252,
+   "seed": 17,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 74,
+   "player": "Alexandra Eala",
+   "player_id": 223253,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 75,
+   "player": "Caroline Dolehide",
+   "player_id": 214452,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 76,
+   "player": "Arantxa Rus",
+   "player_id": 201551,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 77,
+   "player": "Veronika Kudermetova",
+   "player_id": 206368,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 78,
+   "player": "Zhu Lin",
+   "player_id": 202684,
+   "seed": null,
+   "entry_type": "PR",
+   "bye": false
+  },
+  {
+   "slot": 79,
+   "player": "Petra Kvitová",
+   "player_id": 201520,
+   "seed": null,
+   "entry_type": "WC",
+   "bye": false
+  },
+  {
+   "slot": 80,
+   "player": "Emma Navarro",
+   "player_id": 215613,
+   "seed": 10,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 81,
+   "player": "Karolína Muchová",
+   "player_id": 214096,
+   "seed": 15,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 82,
+   "player": "Wang Xinyu",
+   "player_id": 216133,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 83,
+   "player": "Zeynep Sönmez",
+   "player_id": 220309,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 84,
+   "player": "Jaqueline Cristian",
+   "player_id": 211713,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 85,
+   "player": "Suzan Lamens",
+   "player_id": 215480,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 86,
+   "player": "Iva Jovic",
+   "player_id": 260300,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 87,
+   "player": "Priscilla Hon",
+   "player_id": 211880,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 88,
+   "player": "Ekaterina Alexandrova",
+   "player_id": 206420,
+   "seed": 18,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 89,
+   "player": "Magda Linette",
+   "player_id": 202663,
+   "seed": 27,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 90,
+   "player": "Elsa Jacquemot",
+   "player_id": 221039,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 91,
+   "player": "Alycia Parks",
+   "player_id": 219917,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 92,
+   "player": "Belinda Bencic",
+   "player_id": 202505,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 93,
+   "player": "Katie Volynets",
+   "player_id": 220465,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 94,
+   "player": "Tatjana Maria",
+   "player_id": 213583,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 95,
+   "player": "Elisabetta Cocciaretto",
+   "player_id": 220714,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 96,
+   "player": "Jessica Pegula",
+   "player_id": 202468,
+   "seed": 3,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 97,
+   "player": "Iga Świątek",
+   "player_id": 216347,
+   "seed": 8,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 98,
+   "player": "Polina Kudermetova",
+   "player_id": 221236,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 99,
+   "player": "Caty McNally",
+   "player_id": 216083,
+   "seed": null,
+   "entry_type": "PR",
+   "bye": false
+  },
+  {
+   "slot": 100,
+   "player": "Jodie Burrage",
+   "player_id": 214839,
+   "seed": null,
+   "entry_type": "WC",
+   "bye": false
+  },
+  {
+   "slot": 101,
+   "player": "Camila Osorio",
+   "player_id": 215785,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 102,
+   "player": "Danielle Collins",
+   "player_id": 203389,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 103,
+   "player": "Veronika Erjavec",
+   "player_id": 220662,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 104,
+   "player": "Marta Kostyuk",
+   "player_id": 216146,
+   "seed": 26,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 105,
+   "player": "Clara Tauson",
+   "player_id": 220704,
+   "seed": 23,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 106,
+   "player": "Heather Watson",
+   "player_id": 201586,
+   "seed": null,
+   "entry_type": "WC",
+   "bye": false
+  },
+  {
+   "slot": 107,
+   "player": "Anna Kalinskaya",
+   "player_id": 214939,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 108,
+   "player": "Nina Stojanović",
+   "player_id": 211411,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 109,
+   "player": "Maria Sakkari",
+   "player_id": 206289,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 110,
+   "player": "Anna Blinkova",
+   "player_id": 215020,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 111,
+   "player": "Elina Avanesyan",
+   "player_id": 220589,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 112,
+   "player": "Elena Rybakina",
+   "player_id": 214981,
+   "seed": 11,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 113,
+   "player": "Daria Kasatkina",
+   "player_id": 214082,
+   "seed": 16,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 114,
+   "player": "Emiliana Arango",
+   "player_id": 215306,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 115,
+   "player": "Irina-Camelia Begu",
+   "player_id": 201593,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 116,
+   "player": "Kaja Juvan",
+   "player_id": 215219,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 117,
+   "player": "Yuliia Starodubtseva",
+   "player_id": 263857,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 118,
+   "player": "Francesca Jones",
+   "player_id": 215936,
+   "seed": null,
+   "entry_type": "WC",
+   "bye": false
+  },
+  {
+   "slot": 119,
+   "player": "Maya Joint",
+   "player_id": 233741,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 120,
+   "player": "Liudmila Samsonova",
+   "player_id": 214643,
+   "seed": 19,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 121,
+   "player": "Sofia Kenin",
+   "player_id": 213550,
+   "seed": 28,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 122,
+   "player": "Taylor Townsend",
+   "player_id": 203501,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 123,
+   "player": "Jéssica Bouzas Maneiro",
+   "player_id": 222601,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 124,
+   "player": "Ella Seidel",
+   "player_id": 230870,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 125,
+   "player": "Victoria Azarenka",
+   "player_id": 201458,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 126,
+   "player": "Anastasia Zakharova",
+   "player_id": 220435,
+   "seed": null,
+   "entry_type": "Q",
+   "bye": false
+  },
+  {
+   "slot": 127,
+   "player": "Dayana Yastremska",
+   "player_id": 215035,
+   "seed": null,
+   "entry_type": null,
+   "bye": false
+  },
+  {
+   "slot": 128,
+   "player": "Coco Gauff",
+   "player_id": 221103,
+   "seed": 2,
+   "entry_type": null,
+   "bye": false
+  }
+ ],
+ "checks": {
+  "size": 128,
+  "size_ok": true,
+  "n_byes": 0,
+  "duplicates": [],
+  "bye_vs_bye": 0,
+  "r1_pairs": 64,
+  "kalshi_found": 56,
+  "kalshi_missing": [
+   "Emma Raducanu vs Mimi Xu",
+   "Olga Danilović vs Zhang Shuai",
+   "Eva Lys vs Yuan Yue",
+   "Kateřina Siniaková vs Zheng Qinwen",
+   "Mirra Andreeva vs Mayar Sherif",
+   "Veronika Kudermetova vs Zhu Lin",
+   "Karolína Muchová vs Wang Xinyu",
+   "Caty McNally vs Jodie Burrage"
+  ],
+  "kalshi_status": "checked"
+ }
+}

@@ -38,7 +38,7 @@ def load_pages(path, key):
 
 def tennis_series():
     """Series whose ticker, title, tags or categories look like tennis, in the Sports category, with a nonzero traded volume."""
-    s = json.load(open(RAW / 'series_all.json'))['series']
+    s = json.loads((RAW / 'series_all.json').read_text())['series']
     return [x for x in s if x['category'] == 'Sports' and float(x.get('volume_fp') or 0) > 0 and TENNIS.search(
         x['ticker'] + ' ' + x['title'] + ' ' + ' '.join(x.get('tags') or []) + ' ' + ' '.join(x.get('categories') or []))]
 
@@ -121,3 +121,19 @@ def save_match_list(series):
     live = save_pages(RAW / 'match_lists' / f'{series}_live.jsonl', '/markets', 'markets', series_ticker=series, status='settled', limit=1000)
     hist = save_pages(RAW / 'match_lists' / f'{series}_hist.jsonl', '/historical/markets', 'markets', series_ticker=series, limit=1000)
     return live, hist
+
+
+# Args: series (str) match series ticker; since (str) ISO time, markets closing after it are fetched; known_files (list[Path]) saved JSON lists of markets.
+# Returns: int, number of new markets saved.
+# Modifies: writes data/raw/kalshi/markets_<series>_since_<date>.json once (skipped if it exists); the known files are only read.
+# Goal: B0, extend a saved match-market list past its end date; tickers already in the known files are dropped so the lists never overlap.
+def save_match_extension(series, since, known_files):
+    out = Path('data/raw/kalshi') / f"markets_{series}_since_{since[:10]}.json"
+    if out.exists():
+        return len(json.loads(out.read_text()))
+    known = {m['ticker'] for f in known_files for m in json.loads(Path(f).read_text())}
+    fresh = {}
+    for _, items in k.pages('/markets', 'markets', series_ticker=series, min_close_ts=ts(since), limit=1000):
+        fresh.update({m['ticker']: m for m in items if m['ticker'] not in known})  # dedupe: paging can repeat a market
+    out.write_text(json.dumps(list(fresh.values())))
+    return len(fresh)

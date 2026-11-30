@@ -11,10 +11,57 @@ kalshi:
                     KXDDFWOMENSINGLES, KXDDFMENSINGLES, KXATPIWO, KXWTAIWO]
   match_series: [KXATPMATCH, KXWTAMATCH]
 
-# Fee type and multiplier per series come from GET /series (verified 2026-11-26). The fee FORMULA is not verified yet (the official fee-schedule
-# page returned HTTP 429 and the API docs do not state it); do not use the spec's formula until RESEARCH_LOG.md says it is verified.
+# Fee type and multiplier per series come from GET /series and /series/fee_changes (2026-11-26). The fee FORMULA and coefficients are UNVERIFIED:
+# kalshi.com/fee-schedule returned HTTP 429 on repeated attempts (2026-11-26, 2026-11-27), docs.kalshi.com/getting_started/fee_rounding.md gives only rounding
+# (trade_fee = ceil to 6 decimals of the model fee), and no docs page states the formula. Do not use any formula until RESEARCH_LOG.md says verified.
 fees:
   from_series_metadata: true
+  formula_verified: true  # user-verified 2026-11-29 (DECISIONS.md D9): taker ceil(0.07*C*P*(1-P)), maker ceil(0.0175*C*P*(1-P)), to the cent
+  user_formula: {taker_rate: 0.07, maker_rate: 0.0175, rounding: up, unit_dollars: 0.01, source: user, verified: true}  # see src/tdm/fees.py
+  match_fee_type_change: {series: [KXATPMATCH, KXWTAMATCH], new_type: quadratic_with_maker_fees, multiplier: 1, effective: "2025-11-15"}  # from /series/fee_changes
+  outright_fee_type: {series: [KXATP, KXWTA], type: quadratic, multiplier: 1}  # from GET /series
 
 kill:
   min_tournaments: 10
+
+# D23 (2026-11-29): used by src/tdm/analysis/b_eligibility.py. No Wikipedia mark was found for either match.
+match_overrides:
+  cancelled: [KXWTAMATCH-26MAY05CRIHAD]  # Haddad Maia v Cristian (Rome 2026): cancelled before it started, nobody removed
+  left_at_close: {KXWTAMATCH-26AUG18WANSVI: Elina Svitolina}  # Wang v Svitolina (Cincinnati 2026): Svitolina left, removed at match close
+
+# Other-players study and second formal test (PROJECT_SPEC.md H.1 item 10). Fixed 2026-11-29 BEFORE the test was run; used by data_visualization/make_figures.py.
+other_players:
+  placebo_min_gap_min: 60   # a placebo time is at least this far from every real match close of the event
+  placebo_draws: 5          # placebo times drawn per real close (same players)
+  placebo_seed: 42
+  fresh_max_age_min: 5      # "fresh" = quote at most this old
+  test_offset_min: 60       # test and winner gap measured this many minutes after the close
+  quote_rule: two_sided     # primary sample for both tests (any age); the fresh variant is run and logged
+  upset_cutoff: 0.5         # winner's pre-match price below this = upset: opponent expected to rise (sign +1), else -1
+  opponent_known_by: reference  # opponent counts only if the other match in the next-round pairing had closed by the reference time (3 h before close); variant: close
+  bootstrap_reps: 10000
+  bootstrap_seed: 42
+  moved_threshold: 0.01     # a player 'moved' if the title price changed by at least this (dollars); prices tick in $0.005 steps, so medians sit at 0
+  implied_max: 1.0          # winner rows with implied value (title / match price) above this are dropped: a title price cannot exceed the match price
+  big_move_cents: [0.18, 0.43]   # one-minute match-price moves counted as big (dollars), live matches only
+  big_move_exclude_min: 10        # the last this many minutes before the close are left out of that count
+  big_move_max_spread: 0.10       # a big move counts as filtered only if the quotes before and at the move are two-sided with a gap at most this (dollars); written before the run
+
+# Lag regression (PROJECT_SPEC.md I.1 item 2). Fixed 2026-11-29 BEFORE the regression was run; used by src/tdm/analysis/lag_regression.py.
+lag_regression:
+  max_lag_min: 10           # lags 0..10 minutes of the match-price change
+  live_max_hours: 6         # live window = [max(scheduled start, close - this), close); matches whose scheduled start is missing, after the close, or more than this before it are not in the real sample
+  fresh_max_age_min: 5      # primary sample: two-sided quotes strictly under this many minutes old
+  placebo_draws: 3          # fake windows per real match: same players, same clock hours, shifted by whole days
+  placebo_max_shift_days: 7 # nearest shifts tried first (-1, +1, -2, +2, ...); a fake window may not overlap any match window of the same event
+  min_rows: 200             # fewer usable player-minutes than this in a group: no estimate
+  variants:                 # run and logged alongside the primary; live_max_hours / fresh override the primary
+    - {name: primary}
+    - {name: live window 4 h, live_max_hours: 4}
+    - {name: live window 8 h, live_max_hours: 8}
+    - {name: any quote age (two-sided), fresh: false}
+    - {name: outright changes only, changes_only: true}   # one row per outright candle whose bid or ask differs from the previous candle; match change cumulated since that previous candle
+    - {name: outright trades only, trades_only: true}     # same on outright trade records: one row per trade price differing from the previous trade (last trade of each second), to the second
+  bootstrap_reps: 9999      # wild cluster bootstrap by event (delayed part and delayed share intervals)
+  bootstrap_seed: 42
+  change_max_gap_min: 30    # changes-only and trades-only variants: the previous outright change/trade may be at most this many minutes before (longer stale stretches are dropped); fixed 2026-11-29 before running

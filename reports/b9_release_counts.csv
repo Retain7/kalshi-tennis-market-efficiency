@@ -1,0 +1,13 @@
+lock_rule,yes_episodes_any,no_episodes_any,yes_eligible_minutes_any,no_eligible_minutes_any,yes_episodes_fresh,no_episodes_fresh,yes_eligible_minutes_fresh,no_eligible_minutes_fresh,event
+own match start,0,7,0,182919,0,6,0,15756,KXFOWOMENSINGLES-25
+draw release,0,7,19414,182919,0,6,4,15756,KXFOWOMENSINGLES-25
+own match start,0,23,17031,184531,0,9,60,14587,KXFOMENSINGLES-25
+draw release,0,23,21830,184531,0,9,105,14587,KXFOMENSINGLES-25
+own match start,1,55,15848,85069,1,30,4942,18236,KXWWOMENSINGLES-25
+draw release,1,55,21593,85069,1,30,4994,18236,KXWWOMENSINGLES-25
+own match start,0,137,17436,219082,0,110,6900,27724,KXWMENSINGLES-25
+draw release,0,137,23042,219082,0,110,7149,27724,KXWMENSINGLES-25
+own match start,23,35,11428,15181,3,7,1477,1620,KXATP-26SHANGH
+draw release,23,35,15127,15181,3,7,1477,1620,KXATP-26SHANGH
+own match start,0,5,2196,12607,0,4,33,1391,KXATP-26PARIS
+draw release,0,5,2196,12607,0,4,33,1391,KXATP-26PARIS
