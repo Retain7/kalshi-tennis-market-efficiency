@@ -277,3 +277,13 @@ def test_grid_predictions_and_fold_scores_on_a_tiny_table():
     assert np.all(np.diff(fitted[0]) < 0)                      # more prior weight pulls toward the Elo prior (0.25 logit) and away from the input (1.0)
     scores = run.fold_scores(targets, fitted)
     assert len(scores['sq']) == 3 and set(scores['chosen']) == {'E1', 'E2', 'E3'} and scores['curve'].shape == (len(st.LAMBDA_GRID),)
+
+
+def test_frozen_target_keeps_rows_with_a_price_and_swaps_the_target():
+    from tdm.analysis import strength_fit_run as run
+    targets = pd.DataFrame(dict(target_id=['a', 'b', 'c'], event=['E1', 'E1', 'E2'], tour='ATP', y=[0.0, 0.5, 0.0], y_ref=[0.3, np.nan, -0.2], p_elo=0.6))
+    fitted = np.arange(6.0).reshape(3, 2)
+    new_targets, new_fitted = run.frozen_target(targets, fitted)
+    assert list(new_targets.target_id) == ['a', 'c'] and list(new_targets.y) == [0.3, -0.2] and list(new_targets.y_first) == [0.0, 0.0]
+    assert new_fitted.tolist() == [[0.0, 1.0], [4.0, 5.0]]
+    assert list(targets.y) == [0.0, 0.5, 0.0]                  # the input is not modified
