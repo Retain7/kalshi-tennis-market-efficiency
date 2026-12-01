@@ -73,3 +73,5 @@ Open issue: `elo_results.csv` holds duplicate rows (Sackmann-added rows whose TM
 7. Event clustering does not capture players shared across events.
 8. The detected start uses later prices, so the trading rule could not be run live.
 9. Run 2 was not blind.
+
+**Run 2 commit.** Code, config and tests behind run 2 (and `reports/elo_vs_price.md`) are committed as c750ad9925279fd63274c6e27c315707d1103c2e. The freeze hash b7dc6d9 above is run 1.
