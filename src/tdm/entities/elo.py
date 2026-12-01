@@ -66,13 +66,36 @@ def make_rank_map(slope=None, anchor=100.0, start_rating=1500.0):
     return rank_to_rating
 
 
-# Args: matches (DataFrame) input table; params (dict) the config 'elo' section; rank_map (function or None) from make_rank_map.
+# Args: state (dict) one player's state {'overall', 'n', 'surface', 'start'}.
+# Returns: dict, an independent copy (surface dict copied).
+# Modifies: nothing.
+# Goal: private working copy of a player for one event (see run_elo).
+def _copy_state(state):
+    return {'overall': state['overall'], 'n': state['n'], 'surface': dict(state['surface']), 'start': state['start']}
+
+
+# Args: shared (dict) player_id -> visible state; overlay (dict) player_id -> {'cur', 'base'} one event's private copies.
+# Returns: None.
+# Modifies: shared (adds each player's change inside the event: overall, match count, per-surface rating).
+# Goal: make an event's results visible to everyone, as differences so other visible events' changes are kept.
+def _merge_overlay(shared, overlay):
+    for pid, own in overlay.items():
+        cur, base, target = own['cur'], own['base'], shared[pid]
+        target['overall'] += cur['overall'] - base['overall']
+        target['n'] += cur['n'] - base['n']
+        for surf, value in cur['surface'].items():
+            target['surface'][surf] = target['surface'].get(surf, target['start']) + value - base['surface'].get(surf, base['start'])
+
+
+# Args: matches (DataFrame) input table (optional draw_size column); params (dict) the config 'elo' section (lag_days, long_event_lag_days,
+#   long_event_draw_size: an event with draw_size at or above this uses the long lag; lags default to 0); rank_map (function or None) from make_rank_map.
 # Returns: (DataFrame, dict). DataFrame: the matches actually used, in processing order, with rating_winner and rating_loser (blend, before the match) and p_winner.
 #   dict: {(tour, player_id): {'overall', 'n', 'surface': {name: rating}}} final state.
 # Modifies: nothing (the input is not changed).
-# Goal: run Elo per tour. All matches with the same (date, round_order) are predicted from the state before that batch, then applied, so nothing from
-#   the same or a later round of an event, or a later date, is used. Walkovers are dropped; retirements counted unless params['drop_retirements'].
-#   Each rating (overall, surface) is updated against its own expected score; both use the player's K. Best-of-5 scales the rating gap by bo5_factor in prediction and update.
+# Goal: run Elo per tour with no look-ahead. A match is predicted from (a) results of earlier rounds of its own event and (b) other events only once
+#   they started at least their lag (7 days, 14 for big draws) earlier, because files carry only the event start date. Each event works on private
+#   copies of its players (overlay) and merges them into the shared ratings at start + lag. Walkovers are dropped; retirements counted unless
+#   params['drop_retirements']. Both overall and surface ratings use the player's K. Best-of-5 scales the rating gap by bo5_factor.
 def run_elo(matches, params, rank_map=None):
     rank_map = rank_map or make_rank_map(start_rating=params.get('start_rating', 1500.0))
     alpha = params['surface_blend_alpha']
@@ -81,18 +104,34 @@ def run_elo(matches, params, rank_map=None):
     df = df[~walkover]
     if params.get('drop_retirements', False):
         df = df[~df['retirement'].fillna(False).astype(bool)]
+    if 'draw_size' not in df:
+        df['draw_size'] = np.nan
     out, state = [], {}
     for tour, tour_df in df.groupby('tour', sort=False):
-        players = {}                                              # player_id -> {'overall', 'n', 'surface'}
+        players = {}                                              # player_id -> visible {'overall', 'n', 'surface', 'start'}
+        overlays, visible_from = {}, {}                           # event -> {pid: {'cur','base'}}; event -> date its results become visible
+        big = tour_df.groupby('tourney_id')['draw_size'].max() >= params.get('long_event_draw_size', np.inf)
+        start = tour_df.groupby('tourney_id')['date'].min()
+        for event in start.index:
+            lag = params.get('long_event_lag_days', 0) if big[event] else params.get('lag_days', 0)
+            visible_from[event] = start[event] + pd.Timedelta(days=lag)
         tour_df = tour_df.sort_values(['date', 'round_order'], kind='stable')
-        for _, batch in tour_df.groupby(['date', 'round_order'], sort=True):
+        for (batch_date, _, event), batch in tour_df.groupby(['date', 'round_order', 'tourney_id'], sort=True):
+            for other in sorted((e for e in overlays if e != event and visible_from[e] <= batch_date), key=visible_from.get):
+                _merge_overlay(players, overlays.pop(other))      # that event's results are old enough to use
+            overlay = overlays.setdefault(event, {})
+
+            def view(pid):                                        # this event's private copy of a player (made on first use)
+                if pid not in overlay:
+                    overlay[pid] = {'cur': _copy_state(players[pid]), 'base': _copy_state(players[pid])}
+                return overlay[pid]['cur']
             updates = []
             for m in batch.itertuples(index=False):
                 for pid, rank in ((m.winner_id, m.winner_rank), (m.loser_id, m.loser_rank)):
                     if pid not in players:                        # new player: start from the ranking on entry
-                        start = rank_map(rank)
-                        players[pid] = {'overall': start, 'n': 0, 'surface': {}, 'start': start}
-                w, l = players[m.winner_id], players[m.loser_id]
+                        first = rank_map(rank)
+                        players[pid] = {'overall': first, 'n': 0, 'surface': {}, 'start': first}
+                w, l = view(m.winner_id), view(m.loser_id)
                 has_surface = isinstance(m.surface, str) and m.surface != ''
                 factor = params.get('bo5_factor', 1.0) if m.best_of == 5 else 1.0
                 w_surf = w['surface'].get(m.surface, w['start']) if has_surface else w['overall']
@@ -114,6 +153,8 @@ def run_elo(matches, params, rank_map=None):
                 l['overall'] -= k_l * (1 - exp_overall)
                 w['n'] += 1
                 l['n'] += 1
+        for event in sorted(overlays, key=visible_from.get):      # end of data: everything becomes visible
+            _merge_overlay(players, overlays[event])
         for pid, p in players.items():
             state[(tour, pid)] = {'overall': p['overall'], 'n': p['n'], 'surface': p['surface']}
     cols = ['date', 'tour', 'tourney_id', 'round_order', 'winner_id', 'loser_id', 'surface', 'best_of', 'rating_winner', 'rating_loser', 'p_winner']
@@ -176,6 +217,37 @@ def brier_logloss(p_winner):
         return {'brier': np.nan, 'log_loss': np.nan, 'n': 0}
     p = np.clip(p, 1e-15, 1 - 1e-15)
     return {'brier': float(np.mean((1 - p) ** 2)), 'log_loss': float(np.mean(-np.log(p))), 'n': int(len(p))}
+
+
+# Args: train (DataFrame) results table, training rows only; last_train_date, score_from (Timestamp-like); params (dict) config 'elo' section;
+#   rank_map (function or None); k_scales, alphas (lists of float) the grid.
+# Returns: DataFrame, one row per (k_scale, surface_blend_alpha) with the Brier score and log loss of its predictions dated score_from or later (earlier years are burn-in).
+# Modifies: nothing. Raises ValueError if train runs past last_train_date.
+# Goal: tune the K scale and surface blend on training years only (no later results, no market input).
+def tune_elo(train, last_train_date, score_from, params, rank_map, k_scales, alphas):
+    _check_train(train, last_train_date)
+    rows = []
+    for k_scale in k_scales:
+        for alpha in alphas:
+            preds, _ = run_elo(train, {**params, 'k_scale': k_scale, 'surface_blend_alpha': alpha}, rank_map)
+            score = brier_logloss(preds.loc[preds['date'] >= pd.Timestamp(score_from), 'p_winner'])
+            rows.append((k_scale, alpha, score['brier'], score['log_loss'], score['n']))
+    return pd.DataFrame(rows, columns=['k_scale', 'surface_blend_alpha', 'brier', 'log_loss', 'n'])
+
+
+# Args: values (array-like) one number per match; clusters (array-like) cluster label per match (e.g. tournament id); reps (int) draws; seed (int).
+# Returns: (float, float, float): mean of values, and the 2.5% and 97.5% percentiles of the mean over clusters resampled with replacement. NaN values are dropped first.
+# Modifies: nothing.
+# Goal: cluster (tournament) bootstrap interval for a mean difference of scores.
+def cluster_bootstrap_mean(values, clusters, reps=2000, seed=42):
+    frame = pd.DataFrame({'v': np.asarray(values, dtype=float), 'c': np.asarray(clusters)}).dropna(subset=['v'])
+    if frame.empty:
+        return np.nan, np.nan, np.nan
+    per = frame.groupby('c')['v'].agg(['sum', 'count'])
+    draws = np.random.default_rng(seed).integers(0, len(per), (reps, len(per)))
+    means = per['sum'].to_numpy()[draws].sum(axis=1) / per['count'].to_numpy()[draws].sum(axis=1)
+    lo, hi = np.percentile(means, [2.5, 97.5])
+    return float(frame['v'].mean()), float(lo), float(hi)
 
 
 # Args: path (str or Path) a Sackmann *_matches*.csv; tour (str) 'ATP' or 'WTA'.

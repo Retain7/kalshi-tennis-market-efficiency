@@ -287,3 +287,72 @@ def test_load_sackmann_flags_and_rounds(tmp_path):
     bad.to_csv(f, index=False)
     with pytest.raises(ValueError):
         elo.load_sackmann(f, 'ATP')
+
+
+# 8. look-ahead lag between events
+LAG = dict(lag_days=7, long_event_lag_days=14, long_event_draw_size=96)
+
+
+def lag_rows(second_start, draw_size=32):
+    first = {**match('2024-01-01', 1, 'A', 'B', event='E1'), 'draw_size': draw_size}
+    second = {**match(second_start, 1, 'A', 'C', event='E2'), 'draw_size': 32}
+    return [first, second]
+
+
+def second_event_p(second_start, draw_size=32, **params):
+    preds, _ = run(lag_rows(second_start, draw_size), **{**LAG, **params})
+    return preds[preds['tourney_id'] == 'E2']['p_winner'].iloc[0]
+
+
+def test_other_event_visible_only_after_lag():
+    unseen = second_event_p('2024-01-01')                 # same start: A's win over B is not visible
+    assert unseen == pytest.approx(0.5)
+    assert second_event_p('2024-01-07') == pytest.approx(0.5)      # 6 days: still hidden
+    assert second_event_p('2024-01-08') > 0.5                       # exactly 7 days: visible
+
+
+def test_long_event_needs_fourteen_days():
+    assert second_event_p('2024-01-14', draw_size=128) == pytest.approx(0.5)   # 13 days
+    assert second_event_p('2024-01-15', draw_size=128) > 0.5                   # 14 days
+
+
+def test_same_event_later_round_sees_earlier_round_despite_lag():
+    rows = [match('2024-01-01', 1, 'A', 'B'), match('2024-01-01', 2, 'A', 'C')]
+    preds, _ = run(rows, **LAG)
+    assert preds['p_winner'].iloc[1] > 0.5
+
+
+def test_overlapping_events_merge_both_results_into_final_state():
+    rows = lag_rows('2024-01-03')                         # E2 starts inside E1's lag window
+    _, state = run(rows, **LAG)
+    _, state_no_lag = run(rows)
+    assert state[('ATP', 'A')]['n'] == 2
+    assert state[('ATP', 'A')]['overall'] > 1500
+    assert state[('ATP', 'A')]['overall'] != pytest.approx(state_no_lag[('ATP', 'A')]['overall'])  # second match did not see the first
+
+
+def test_no_rating_uses_a_hidden_result():
+    # Deleting an event that started inside the lag window leaves the later event's predictions unchanged.
+    rows = [match('2024-01-01', 1, 'A', 'B', event='E1'), match('2024-01-04', 1, 'C', 'D', event='E2'), match('2024-01-04', 1, 'A', 'D', event='E2')]
+    full, _ = run(rows, **LAG)
+    without, _ = run([rows[0], rows[2]], **LAG)
+    p_full = full[(full['winner_id'] == 'A') & (full['tourney_id'] == 'E2')]['p_winner'].iloc[0]
+    assert p_full == pytest.approx(without[without['tourney_id'] == 'E2']['p_winner'].iloc[0])
+
+
+# 9. tuning and bootstrap
+def test_tune_refuses_later_dates_and_returns_grid():
+    rows = table(random_matches())
+    with pytest.raises(ValueError):
+        elo.tune_elo(rows, '2024-01-02', '2024-01-01', PARAMS, None, [1.0], [0.5])
+    grid = elo.tune_elo(rows, '2030-01-01', '2024-01-01', PARAMS, None, [0.5, 1.0], [0.0, 1.0])
+    assert len(grid) == 4 and set(grid.columns) >= {'k_scale', 'surface_blend_alpha', 'brier'}
+
+
+def test_cluster_bootstrap_mean_repeatable_and_edges():
+    values, clusters = [-1.0, -1.0, -1.0, -1.0], ['a', 'a', 'b', 'c']
+    assert elo.cluster_bootstrap_mean(values, clusters) == elo.cluster_bootstrap_mean(values, clusters)
+    assert elo.cluster_bootstrap_mean(values, clusters) == pytest.approx((-1.0, -1.0, -1.0))
+    assert all(np.isnan(elo.cluster_bootstrap_mean([np.nan], ['a'])))
+    mean, low, high = elo.cluster_bootstrap_mean([0.0, 1.0, 0.0, 1.0], ['a', 'a', 'b', 'b'], reps=500)
+    assert low <= mean <= high

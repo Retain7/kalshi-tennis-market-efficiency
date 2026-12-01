@@ -7,7 +7,8 @@ from tdm.io import elo_results as er
 
 def raw_row(**kw):
     base = dict(tourney_id='2025-1', tourney_date=20250106, match_num=1, winner_id=1, loser_id=2, winner_name='A B', loser_name='C D', round='F',
-                score='6-3 6-4', surface='Hard', best_of=3, winner_rank=5, loser_rank=9)
+                score='6-3 6-4', surface='Hard', best_of=3, winner_rank=5, loser_rank=9,
+                winner_seed='3', loser_seed=None, draw_size=32)
     base.update(kw)
     return base
 
@@ -71,3 +72,34 @@ def test_join_empty_tml_marks_all_added():
     sack = make([raw_row()], 'sack')
     tml = make([raw_row(winner_name='Z Z', tourney_date='2025-01-06')], 'tml')
     assert er.join_sack_tml(sack, tml)['in_tml'].tolist() == [False]
+
+
+def test_standardize_seeds_numeric_with_text_and_missing_as_nan():
+    raw = pd.DataFrame([raw_row(winner_seed='3', loser_seed='Q'), raw_row(match_num=2, winner_seed=None, loser_seed=7)])
+    out, _ = er.standardize(raw, 'ATP', 's', '%Y%m%d')
+    assert out['winner_seed'].iloc[0] == 3 and pd.isna(out['loser_seed'].iloc[0]) and pd.isna(out['winner_seed'].iloc[1]) and out['loser_seed'].iloc[1] == 7
+    assert out['draw_size'].iloc[0] == 32
+
+
+def names(rows):
+    return pd.DataFrame(rows, columns=['winner_id', 'winner_name', 'loser_id', 'loser_name'])
+
+
+def test_name_links_unique_identical_names_only():
+    sack = names([('s1', 'aa', 's2', 'bb'), ('s3', 'cc', 's4', 'dd'), ('s5', 'cc', 's6', 'ee'), ('s7', 'ff', 's8', 'gg')])
+    tml = names([('t1', 'aa', 't2', 'bb'), ('t3', 'cc', 't4', 'dd'), ('t5', 'ff', 't6', 'ff'), ('t7', 'gg', 't8', 'zz')])
+    links = er.name_links(sack, tml, {'s2': 't2'})
+    assert links['s1'] == 't1'                     # unique on both sides
+    assert links['s8'] == 't7'
+    assert 's2' not in links                        # already mapped
+    assert 's3' not in links and 's5' not in links  # name 'cc' belongs to two Sackmann ids
+    assert links['s4'] == 't4'
+    assert 's7' not in links                        # 'ff' has two TML ids
+
+
+def test_name_links_skips_taken_target_empty_name_and_empty_input():
+    sack = names([('s1', 'aa', 's2', '')])
+    tml = names([('t1', 'aa', 't2', '')])
+    assert er.name_links(sack, tml, {'s9': 't1'}) == {}      # TML id already the target of another Sackmann id
+    assert er.name_links(sack, tml, {}) == {'s1': 't1'}      # empty names never link
+    assert er.name_links(sack.iloc[0:0], tml, {}) == {}

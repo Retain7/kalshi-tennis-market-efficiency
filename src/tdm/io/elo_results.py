@@ -16,7 +16,7 @@ SACK_ATP, SACK_WTA, TML_FILE = Path('data/raw/sackmann'), Path('data/raw/sackman
 OUT, REPORT = Path('data/clean/elo_results.csv'), Path('reports/elo_results_manifest.md')
 JOIN_DAYS = 7  # Sackmann gives the tournament start, TML its own date; same event rows differ by a few days
 COLUMNS = ['date', 'tour', 'tourney_id', 'round_order', 'winner_id', 'loser_id', 'surface', 'best_of', 'winner_rank', 'loser_rank',
-           'walkover', 'retirement', 'source']
+           'walkover', 'retirement', 'source', 'winner_seed', 'loser_seed', 'draw_size']
 
 
 # Args: names (Series) player names.
@@ -44,6 +44,8 @@ def standardize(raw, tour, source, date_format=None):
         'round_order': raw['round'].map(ROUND_ORDER), 'winner_id': raw['winner_id'].astype(str), 'loser_id': raw['loser_id'].astype(str),
         'surface': raw['surface'], 'best_of': raw['best_of'], 'winner_rank': raw['winner_rank'], 'loser_rank': raw['loser_rank'],
         'walkover': score.str.contains('W/O'), 'retirement': score.str.contains('RET|DEF'), 'source': source,
+        'winner_seed': pd.to_numeric(raw['winner_seed'], errors='coerce'), 'loser_seed': pd.to_numeric(raw['loser_seed'], errors='coerce'),
+        'draw_size': pd.to_numeric(raw['draw_size'], errors='coerce'),
         'winner_name': name_key(raw['winner_name']), 'loser_name': name_key(raw['loser_name']), 'round': raw['round'], 'match_num': raw['match_num']})
     return out, dropped
 
@@ -87,6 +89,25 @@ def build_id_map(matched, sack):
         pd.DataFrame({'sack': sack.loc[hit.index, 'loser_id'].values, 'tml': hit['loser_tml'].values})]).drop_duplicates()
     pairs = pairs[~pairs['sack'].duplicated(keep=False) & ~pairs['tml'].duplicated(keep=False)]
     return dict(zip(pairs['sack'], pairs['tml']))
+
+
+# Args: sack (DataFrame) Sackmann ATP rows (standardized, with names); tml (DataFrame) TML rows; id_map (dict) from build_id_map.
+# Returns: dict[str, str], extra Sackmann id -> TML id links for ids not in id_map: the name (name_key) belongs to exactly one Sackmann id and exactly one TML id,
+#   and that TML id is not already the target of id_map or of another link.
+# Modifies: nothing.
+# Goal: decision D51: link players by unique identical name so a player does not get two Elo histories (before and after 2021).
+def name_links(sack, tml, id_map):
+    def names_ids(frame):
+        pairs = pd.concat([frame[['winner_name', 'winner_id']].set_axis(['name', 'id'], axis=1),
+                           frame[['loser_name', 'loser_id']].set_axis(['name', 'id'], axis=1)]).drop_duplicates()
+        return pairs[pairs['name'] != ''].groupby('name')['id'].agg(list)
+    sack_ids, tml_ids = names_ids(sack), names_ids(tml)
+    taken = set(id_map.values())
+    links = {}
+    for name, ids in sack_ids.items():
+        if len(ids) == 1 and ids[0] not in id_map and name in tml_ids.index and len(tml_ids[name]) == 1 and tml_ids[name][0] not in taken:
+            links[ids[0]] = tml_ids[name][0]
+    return links
 
 
 # Args: df (DataFrame) Sackmann ATP rows; id_map (dict) from build_id_map.
@@ -134,11 +155,14 @@ def build(start_year=2015):
     added = sack_new.loc[matched.loc[~matched['in_tml'], 'sack_row']]
 
     parts = [added] + ([sack_old] if sack_old is not None else [])
+    links = name_links(pd.concat(parts), tml, id_map)               # D51: unique identical names
+    info['name_links'] = len(links)
+    id_map = {**id_map, **links}
     mapped, unmapped, seen = map_ids(pd.concat(parts), id_map)
     added_n = len(added)
     info['added_rows'] = added_n
     info['sack_players_seen'], info['sack_players_unmapped'] = len(seen), len(unmapped)
-    # Unmapped players that also appear in TML by an identical full name (reported only, never applied).
+    # Unmapped players that still share an identical full name with TML (ambiguous or already taken; left unlinked).
     names = pd.concat([pd.concat(parts)[['winner_id', 'winner_name']].set_axis(['id', 'name'], axis=1),
                        pd.concat(parts)[['loser_id', 'loser_name']].set_axis(['id', 'name'], axis=1)]).drop_duplicates()
     tml_names = set(tml['winner_name']) | set(tml['loser_name'])
@@ -175,7 +199,7 @@ def write_report(table, info):
              '## Rules',
              f'- Duplicate/id join: Sackmann row = TML row if winner name, loser name and round are equal and dates within {JOIN_DAYS} days '
              f'(Sackmann has the tournament start date) or tourney_id equal.',
-             '- Sackmann id -> TML id map built from those matched rows; an id with two partners is left out. Unmapped ids are written `sack:<id>`.',
+             '- Sackmann id -> TML id map built from those matched rows; an id with two partners is left out. Then (D51) unmapped ids whose name is identical and unique on both sides are linked (`name_links`). Unmapped ids are written `sack:<id>`.',
              '- Year-file overlap removed on (tourney_id, match_num), first copy kept. TML qualifying rows excluded. Rows with no round label dropped.', '',
              '## Counts']
     lines += [f'- {k}: {v}' for k, v in info.items()]
