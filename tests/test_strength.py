@@ -261,3 +261,19 @@ def test_fresh_price_spread_and_first_fresh_price():
     price, _ = ft.first_fresh_price(row, books, 1000 + 400)                                        # listed at 1400: the 1000 candle is stale, the first fresh quote is the 5000 candle
     assert price == pytest.approx(0.51)                                                            # loser side stale by then: winner side only
     assert np.isnan(ft.first_fresh_price(row, books, 5000 + 7 * 3600)[0])                          # beyond the window and the data
+
+
+# ---------- strength_fit_run.py ----------
+
+def test_grid_predictions_and_fold_scores_on_a_tiny_table():
+    from tdm.analysis import strength_fit_run as run
+    def group(tid, event, y):
+        rows = [dict(role='input', a='A', b='B', y=1.0, weight=1.0, bo5=0), dict(role='player', a='A', rating=100.0, n=50), dict(role='player', a='B', rating=0.0, n=50),
+                dict(role='target', a='A', b='B', y=y, bo5=0, y_ref=np.nan, p_elo=0.6)]
+        return pd.DataFrame(rows).assign(target_id=tid, event=event, tour='ATP')
+    table = pd.concat([group('t1', 'E1', 0.5), group('t2', 'E2', 0.5), group('t3', 'E3', 0.5)], ignore_index=True)
+    targets, fitted = run.grid_predictions(table, True)
+    assert fitted.shape == (3, len(st.LAMBDA_GRID)) and list(targets.target_id) == ['t1', 't2', 't3']
+    assert np.all(np.diff(fitted[0]) < 0)                      # more prior weight pulls toward the Elo prior (0.25 logit) and away from the input (1.0)
+    scores = run.fold_scores(targets, fitted)
+    assert len(scores['sq']) == 3 and set(scores['chosen']) == {'E1', 'E2', 'E3'} and scores['curve'].shape == (len(st.LAMBDA_GRID),)
