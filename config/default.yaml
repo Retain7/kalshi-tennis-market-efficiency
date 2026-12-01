@@ -86,8 +86,8 @@ elo:
   surface_blend_alpha: 0.75 # D45: tuned on pre-2025 matches, then frozen
   start_rating: 1500       # new player with no ranking
   rank_anchor: 100         # D46: ranking that maps to start_rating; slope fitted on training years (null = flat start_rating)
-  rank_slope: 94.81319387388005
-  bo5_factor: 1.0658600879223725          # D47: fitted on training-year results (fit_bo5_factor), no market input; 1.0 = same as best-of-3
+  rank_slope: 94.79336008717978
+  bo5_factor: 1.0673882677050384          # D47: fitted on training-year results (fit_bo5_factor), no market input; 1.0 = same as best-of-3
   drop_retirements: false  # sensitivity flag
   lag_days: 7
   long_event_lag_days: 14

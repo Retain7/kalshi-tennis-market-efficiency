@@ -103,3 +103,36 @@ def test_name_links_skips_taken_target_empty_name_and_empty_input():
     assert er.name_links(sack, tml, {'s9': 't1'}) == {}      # TML id already the target of another Sackmann id
     assert er.name_links(sack, tml, {}) == {'s1': 't1'}      # empty names never link
     assert er.name_links(sack.iloc[0:0], tml, {}) == {}
+
+
+def std(rows):
+    return er.standardize(pd.DataFrame(rows), 'ATP', 's', '%Y%m%d')[0]
+
+
+def test_drop_tml_twins_other_event_id_and_far_date_but_same_round():
+    added = std([raw_row(tourney_id='2026-0404', tourney_date=20260304, round='R16'), raw_row(match_num=2, tourney_id='2026-0404', tourney_date=20260304, round='R16', winner_name='E F')])
+    tml = std([raw_row(tourney_id='2026-404', tourney_date=20260315, round='R16')])           # 11 days later, other id: twin of the first row only
+    assert er.drop_tml_twins(added, tml)['winner_name'].tolist() == ['ef']
+
+
+def test_drop_tml_twins_same_event_different_round_label():
+    added = std([raw_row(tourney_id='2025-9900', tourney_date=20241227, round='QF')])
+    tml = std([raw_row(tourney_id='2025-9900', tourney_date=20241229, round='RR')])
+    assert er.drop_tml_twins(added, tml).empty
+
+
+def test_drop_tml_twins_keeps_rematch_in_other_event_and_other_round_and_boundary():
+    added = std([raw_row(tourney_id='A', tourney_date=20260304, round='R16'),                          # same round, 15 days away, other event: rematch, kept
+                 raw_row(match_num=2, tourney_id='B', tourney_date=20260304, round='QF'),              # other round, other event: kept
+                 raw_row(match_num=3, tourney_id='C', tourney_date=20260304, round='SF', winner_name='X Y')])  # exactly 14 days: twin, dropped
+    tml = std([raw_row(tourney_id='Z', tourney_date=20260319, round='R16'), raw_row(tourney_id='Y', tourney_date=20260320, round='R16'),
+               raw_row(tourney_id='Y', tourney_date=20260318, round='SF', winner_name='X Y')])
+    assert er.drop_tml_twins(added, tml)['tourney_id'].tolist() == ['A', 'B']
+
+
+def test_drop_tml_twins_empty_inputs_and_missing_names():
+    row = std([raw_row()])
+    assert er.drop_tml_twins(row.iloc[0:0], row).empty
+    assert len(er.drop_tml_twins(row, row.iloc[0:0])) == 1
+    blank = std([raw_row(winner_name=None, loser_name=None)])
+    assert len(er.drop_tml_twins(blank, std([raw_row(tourney_id='Q')]))) == 1

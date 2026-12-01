@@ -379,15 +379,15 @@ def tour_round_table(rows):
     return grouped
 
 
-# Args: X (array n x 2) intercept column and log-odds; y (array) 0/1; weight (array) non-negative row weights (1 = plain fit; bootstrap counts of a resampled event).
-# Returns: array (2), the weighted logistic-regression coefficients (intercept, slope).
+# Args: X (array n x k) intercept column and regressors (two columns for the calibration fits); y (array) 0/1; weight (array) non-negative row weights (1 = plain fit; bootstrap counts of a resampled event).
+# Returns: array (k), the weighted logistic-regression coefficients (intercept first).
 # Modifies: nothing.
 # Goal: the Newton fit shared by logistic_fit and the paired bootstrap.
 def logistic_beta(X, y, weight):
-    beta = np.zeros(2)
+    beta = np.zeros(X.shape[1])
     for _ in range(50):  # Newton steps for the logistic likelihood
         mu = 1 / (1 + np.exp(-X @ beta))
-        step = np.linalg.solve(X.T @ (X * (weight * mu * (1 - mu))[:, None]) + 1e-10 * np.eye(2), X.T @ (weight * (y - mu)))
+        step = np.linalg.solve(X.T @ (X * (weight * mu * (1 - mu))[:, None]) + 1e-10 * np.eye(X.shape[1]), X.T @ (weight * (y - mu)))
         beta += step
         if np.abs(step).max() < 1e-10:
             break
