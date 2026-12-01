@@ -1,4 +1,4 @@
-# Config for the draw-structure project. Only values used so far (P1). Scope and fee multipliers are set from verified data, see RESEARCH_LOG.md.
+# Parameters for the Kalshi tennis project. Constants for the tape study are fixed here before the test run.
 seed: 42
 
 kalshi:
@@ -13,11 +13,11 @@ kalshi:
 
 # Fee type and multiplier per series come from GET /series and /series/fee_changes (2026-11-26). The fee FORMULA and coefficients are UNVERIFIED:
 # kalshi.com/fee-schedule returned HTTP 429 on repeated attempts (2026-11-26, 2026-11-27), docs.kalshi.com/getting_started/fee_rounding.md gives only rounding
-# (trade_fee = ceil to 6 decimals of the model fee), and no docs page states the formula. Do not use any formula until RESEARCH_LOG.md says verified.
+# (trade_fee = ceil to 6 decimals of the model fee), and no docs page states the formula.
 fees:
   from_series_metadata: true
-  formula_verified: true  # user-verified 2026-11-29 (DECISIONS.md D9): taker ceil(0.07*C*P*(1-P)), maker ceil(0.0175*C*P*(1-P)), to the cent
-  user_formula: {taker_rate: 0.07, maker_rate: 0.0175, rounding: up, unit_dollars: 0.01, source: user, verified: true}  # see src/tdm/fees.py
+  formula_verified: false  # coefficients supplied by the author, secondary-sourced: taker ceil(0.07*C*P*(1-P)), maker ceil(0.0175*C*P*(1-P)), to the cent
+  user_formula: {taker_rate: 0.07, maker_rate: 0.0175, rounding: up, unit_dollars: 0.01, source: user, verified: false}  # see src/tdm/fees.py
   match_fee_type_change: {series: [KXATPMATCH, KXWTAMATCH], new_type: quadratic_with_maker_fees, multiplier: 1, effective: "2025-11-15"}  # from /series/fee_changes
   outright_fee_type: {series: [KXATP, KXWTA], type: quadratic, multiplier: 1}  # from GET /series
 
@@ -62,6 +62,54 @@ lag_regression:
     - {name: any quote age (two-sided), fresh: false}
     - {name: outright changes only, changes_only: true}   # one row per outright candle whose bid or ask differs from the previous candle; match change cumulated since that previous candle
     - {name: outright trades only, trades_only: true}     # same on outright trade records: one row per trade price differing from the previous trade (last trade of each second), to the second
+    - {name: "outright changes only (opponent reading)", changes_only: true, opponent_reading: true}  # added 2026-11-29 (D31 control, descriptive): match move = 1 - the opponent's match price
+    - {name: "outright trades only (opponent reading)", trades_only: true, opponent_reading: true}   # same on outright trade records
   bootstrap_reps: 9999      # wild cluster bootstrap by event (delayed part and delayed share intervals)
   bootstrap_seed: 42
   change_max_gap_min: 30    # changes-only and trades-only variants: the previous outright change/trade may be at most this many minutes before (longer stale stretches are dropped); fixed 2026-11-29 before running
+
+# Trading check (PROJECT_SPEC.md I.1 item 3; DECISIONS.md D30). Grid fixed 2026-11-29 BEFORE running; used by src/tdm/analysis/trading_check.py.
+trading_check:
+  signals: [0.10, 0.18, 0.30, 0.43]   # one-minute match mid move (dollars), spread-filtered minutes only (other_players.big_move_max_spread)
+  holds_min: [1, 5, 10]               # minutes from entry to exit
+  contracts: 100                      # D30 answer B; taker fee, rounded up per trade (src/tdm/fees.py)
+  fill_window_s: 60                   # a fill counts only if a title-market trade at that price or better happens within this many seconds after the order time
+  bootstrap_reps: 10000
+  bootstrap_seed: 42
+
+# Elo ratings (PROJECT_SPEC.md 6.5; DECISIONS.md D45-D47); used by src/tdm/entities/elo.py.
+elo:
+  k_numerator: 250
+  k_offset: 5
+  k_exponent: 0.4
+  k_scale: 1.0             # D45: tuned on pre-2025 matches, then frozen
+  surface_blend_alpha: 0.5 # D45: tuned on pre-2025 matches, then frozen
+  start_rating: 1500       # new player with no ranking
+  rank_anchor: 100         # D46: ranking that maps to start_rating; slope fitted on training years (null = flat start_rating)
+  rank_slope: null
+  bo5_factor: 1.0          # D47: fitted on training-year results (fit_bo5_factor), no market input; 1.0 = same as best-of-3
+  drop_retirements: false  # sensitivity flag
+
+# Tape study (NOTES.md "tape study pre-registration"). Fixed 2026-11-30 BEFORE the train run; used by src/tdm/analysis/tape_study.py.
+# Fees (verified 2026-11-30 against the official API/docs, except the coefficients: user-supplied + secondary sources): taker 0.07*P*(1-P) per contract, multiplier 1 on all three series.
+# Maker coefficient 0.0175 on KXATPMATCH and KXWTAMATCH (maker fees only from 2025-11-15; 0.0175 for all dates is the main row); KXATPCHALLENGERMATCH is taker-only.
+tape_study:
+  fees:
+    ATP: {series: KXATPMATCH, taker: 0.07, maker: 0.0175, multiplier: 1}
+    WTA: {series: KXWTAMATCH, taker: 0.07, maker: 0.0175, multiplier: 1}
+    Challenger: {series: KXATPCHALLENGERMATCH, taker: 0.07, maker: 0.0, multiplier: 1}
+  maker_fee_start: "2025-11-15"   # variant row: maker fee 0 for events dated before this
+  detector_need: 3                # frozen calibration detector (move 0.02, window 10), setting chosen on 2025 ATP: 3 of the last 10 minutes
+  in_play_lag_min: 1              # a print is in-play only if its minute is at least this many minutes after the detector's firing minute (1 = strictly causal; 0 = same minute counts)
+  train_start: "2025-06-01"       # ATP train events by event date
+  train_end: "2025-12-31"
+  test_start: "2026-01-01"        # ATP test events
+  seen_challenger_dir: data/raw/kalshi/trades_challenger_seen  # copy of the trade files of the seen Challenger events (500 tickers, 250 events)
+  bootstrap_reps: 20000
+  bootstrap_seed: 42
+  bootstrap_chunk: 2000           # draws per matrix product (memory only)
+  min_events: 200                 # testable cell-side: at least this many events with a print and this many tournament-weeks
+  min_weeks: 20
+  carry: {z_min: 1.0, cap: 8, floor: 3}
+  chunk_rows: 2000000
+  milestones: data/processed/kalshi/kalshi_milestones.csv.gz   # scheduled start, used only for the detector agreement check

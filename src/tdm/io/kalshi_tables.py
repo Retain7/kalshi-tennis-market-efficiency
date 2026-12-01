@@ -1,4 +1,4 @@
-"""B6: processed Kalshi tables (spec 6.8) built from the raw files in data/raw/kalshi_tdm/. Reads raw only; writes data/processed/kalshi/.
+"""Processed Kalshi tables (spec 6.8) built from the raw files in data/raw/kalshi_tdm/. Reads raw only; writes data/processed/kalshi/.
 - Tables: kalshi_markets, kalshi_candles, kalshi_trades; one gzip CSV per table and market type: <table>_<market_type>.csv.gz.
   Match markets are written as <table>_match.csv.gz with the same writers, so outright files are never rewritten; read_table() joins the parts.
 - Match candle files can hold exact duplicate rows at request-chunk boundaries: duplicates on (ticker, end_period_ts) are dropped at load (first kept), raw is untouched,
@@ -151,7 +151,7 @@ def read_table(table, out_dir=OUT):
 # Args: none (reads reports/in_scope_events.csv, data/processed/player_map.csv, the raw market lists).
 # Returns: tuple (list[dict], list[dict]) raw in-scope outright markets and their kalshi_markets rows.
 # Modifies: nothing.
-# Goal: link each outright market to its tournament (by event) and player (name map from B2; an ambiguous or unmatched name gets an empty player_id).
+# Goal: link each outright market to its tournament (by event) and player (name map from entity resolution; an ambiguous or unmatched name gets an empty player_id).
 def outright_markets_and_rows():
     markets = km.in_scope_markets()
     with open('reports/in_scope_events.csv') as f:
@@ -195,7 +195,7 @@ def match_markets_and_rows(table):
 # Args: none (reads reports/b5_match_markets.csv and the raw files it names).
 # Returns: dict[str, int], rows written per match table.
 # Modifies: writes kalshi_{markets,candles,trades}_match.csv.gz and reports/b6_match_duplicates.csv (ticker, identical, rows_dropped).
-# Goal: B6 match part.
+# Goal: match part.
 def build_match():
     table = pd.read_csv('reports/b5_match_markets.csv', keep_default_na=False)
     rows, candle_paths, trade_paths = match_markets_and_rows(table)

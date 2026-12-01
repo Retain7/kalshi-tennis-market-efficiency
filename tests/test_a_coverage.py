@@ -1,4 +1,4 @@
-"""Tests for the A5-A7 helpers in tdm.analysis.a_coverage: tournament keys, match-to-outright linking, draw-release record, tier labels."""
+"""Tests for the helpers in tdm.analysis.a_coverage: tournament keys, match-to-outright linking, draw-release record, tier labels."""
 import pandas as pd
 
 from tdm.analysis import a_coverage as cov

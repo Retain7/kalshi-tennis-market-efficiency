@@ -1,7 +1,7 @@
 """Analysis A, P1 close-out: coverage of tennis outright events, tournament-matched match markets, and the draw-release record.
 
 Run from the project root: PYTHONPATH=src python3 -m tdm.analysis.a_coverage.
-Writes reports/coverage_events.csv + coverage_manifest.md (A5: every outright event, no usability screen, D3 scope as a column),
+Writes reports/coverage_events.csv + coverage_manifest.md (every outright event, no usability screen, Slam/1000 scope as a column),
 reports/match_link.csv (A6: match markets linked to each outright event by tournament name, not dates) and reports/draw_release.csv (A7).
 Kill criterion 1 is restated as a count of in-scope (ATP+WTA Slam or 1000) events with candles. No treatment rule or filter is chosen here.
 """
@@ -173,7 +173,7 @@ def main():
     g['sub_title'] = [ev[i].get('sub_title') or '' for i in g.index]
     g[['tour', 'level']] = [tour_level(t, ev[i]['series_ticker']) for i, t in zip(g.index, g.title)]
     g['close_date'] = pd.to_datetime(g.close, format='ISO8601', utc=True).dt.tz_localize(None).dt.normalize()
-    g['in_scope'] = g.level.isin(['Slam', '1000'])  # D3 scope flag, not a filter
+    g['in_scope'] = g.level.isin(['Slam', '1000'])  # Slam/1000 scope flag, not a filter
     g['settled_or_closed'] = g.close_date <= AS_OF
     g = g.sort_values('close')
     REPORTS.mkdir(exist_ok=True)

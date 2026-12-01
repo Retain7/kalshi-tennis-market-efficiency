@@ -1,4 +1,4 @@
-"""Tests for src/tdm/analysis/b_match_quality.py (B7 items 2 and 3): overround path, void split, edge cases. No network."""
+"""Tests for src/tdm/analysis/b_match_quality.py (items 2 and 3): overround path, void split, edge cases. No network."""
 import numpy as np
 import pandas as pd
 

@@ -126,7 +126,7 @@ def save_match_list(series):
 # Args: series (str) match series ticker; since (str) ISO time, markets closing after it are fetched; known_files (list[Path]) saved JSON lists of markets.
 # Returns: int, number of new markets saved.
 # Modifies: writes data/raw/kalshi/markets_<series>_since_<date>.json once (skipped if it exists); the known files are only read.
-# Goal: B0, extend a saved match-market list past its end date; tickers already in the known files are dropped so the lists never overlap.
+# Goal: extend a saved match-market list past its end date; tickers already in the known files are dropped so the lists never overlap.
 def save_match_extension(series, since, known_files):
     out = Path('data/raw/kalshi') / f"markets_{series}_since_{since[:10]}.json"
     if out.exists():

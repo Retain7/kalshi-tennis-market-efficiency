@@ -1,4 +1,4 @@
-"""Time at which Wikipedia's draw page first marks a middle-value (scalar) Kalshi match as walkover / retired (decision D16).
+"""Time at which Wikipedia's draw page first marks a middle-value (scalar) Kalshi match as walkover / retired (walkover removal rule).
 - For each match market settled at a middle value: find the first draw-page revision whose wikitext has 'w/o' or 'ret.' on that match.
 - Few requests: list revisions (ids only) in a window around the Kalshi close, then bisect on single-revision wikitext.
 - Raw API responses saved unmodified in data/raw/wikipedia_revisions/ (never redownloaded); 1 request per 2 s, one at a time.

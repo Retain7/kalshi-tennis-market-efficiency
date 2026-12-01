@@ -822,11 +822,14 @@ def holm(p_values):
     return adjusted
 
 
+WINNER_STATUS = 'formal test (idea came after seeing 27 of 31 events; p-value optimistic)'
+OPPONENT_STATUS = 'formal test, time-matched placebo as main (changed after seeing results); uniform placebo = logged variant'
 WINNER_EDGE = 'versus implied value (title / match price), not versus settlement; implied value minus ask'
 OPPONENT_EDGE = 'edge if the eventual winner were known at the reference (optimistic bound); real closes signed move minus half the gaps'
 
 
-# Args: meta, mid, age, spread from other_players_grid; moves (DataFrame) from elimination_moves; variant (str) label; fresh (bool); known_by_mode (str); placebo (str) kind in PLACEBOS.
+# Args: meta, mid, age, spread from other_players_grid; moves (DataFrame) from elimination_moves; variant (str) label; fresh (bool); known_by_mode (str); placebo (str) kind in PLACEBOS;
+#       on_fresh_closes (bool) any-age values, but only on the closes the fresh rule keeps (winner: wins with fresh quotes; opponent: real closes with a fresh change).
 # Returns: DataFrame of 2 rows (winner gap at +60 two-sided; next-round opponent signed move at +60 vs placebo, one-sided): variant, test, n, events, statistic (dollars), p_raw,
 #          p_holm, fresh, opponent_known_by, status, cost_view_edge_at_ask,
 #          cost_view_edge_net_fee (dollars per contract) and cost_view_definition (what the edge means for that row; p-values are for `statistic` only).
@@ -836,19 +839,23 @@ OPPONENT_EDGE = 'edge if the eventual winner were known at the reference (optimi
 #       Cost view, winner: buy Yes at the ask at +60 (midpoint + half the bid-ask gap, gap at +60 else at +5): edge = implied - ask; net = minus the taker fee on 1 contract at the ask.
 #       Cost view, opponent: enter at the reference ask and exit at the +60 bid, direction as the sign: edge = the real closes' signed move (no placebo subtraction) minus half the gaps at both times;
 #       net = minus the taker fee at both midpoints (fee symmetric in price, 1 contract each, rounded up to the cent).
-def second_test(meta, mid, age, spread, moves, variant, fresh, known_by_mode, placebo='placebo'):
+def second_test(meta, mid, age, spread, moves, variant, fresh, known_by_mode, placebo='placebo', on_fresh_closes=False):
     rng, reps = np.random.default_rng(CFG['bootstrap_seed']), CFG['bootstrap_reps']
     u = elimination_usable(moves).dropna(subset=['move_60'])
-    if fresh:
+    if fresh or on_fresh_closes:
         u = u[(u.age_ref <= CFG['fresh_max_age_min']) & (u['age_-5'] <= CFG['fresh_max_age_min']) & (u.age_5 <= CFG['fresh_max_age_min']) & (u.age_60 <= CFG['fresh_max_age_min'])]
     win_stat, win_p = wild_cluster_p(u.excess_60, u.event, reps, rng, two_sided=True)
     ask = (u.mid_60 + u.spread_60.fillna(u.spread_5).fillna(0) / 2).clip(upper=1)  # no gap at all (never both missing in practice) = midpoint
     win_fee = ask.map(lambda price: trade_fee(1, price))
     ch = changes(mid, age, fresh)[:, I60]
+    fresh_ch = changes(mid, age, True)[:, I60]
     cols = {'change': ch, 'half_ref': spread[:, 0] / 2, 'half_60': spread[:, 1 + I60] / 2,
             'fee': [trade_fee(1, a) + trade_fee(1, b) if a == a and b == b else np.nan for a, b in zip(mid[:, 0], mid[:, 1 + I60])]}
     opp = meta.assign(**cols)[meta.group == 'next-round opponent'].merge(moves[['event', 'match_id', 'match_ref']], on=['event', 'match_id']).dropna(subset=['match_ref', 'change'])
     opp = opp.assign(signed=opp.change * np.where(opp.match_ref < CFG['upset_cutoff'], 1, -1))
+    if on_fresh_closes:  # keep real closes whose fresh change exists; the placebo side keeps its any-age rule
+        fresh_ids = set(meta.close_id[(meta.kind == 'real') & (meta.group == 'next-round opponent') & ~np.isnan(fresh_ch)])
+        opp = opp[(opp.kind != 'real') | opp.close_id.isin(fresh_ids)]
     real, fake = opp[opp.kind == 'real'].set_index('close_id'), opp[opp.kind == placebo].groupby('close_id').signed.mean()
     diff = (real.signed - fake).dropna()
     spread_cost = (real.half_ref + real.half_60).reindex(diff.index)  # NaN if a gap is missing: the cost view then uses the closes that have it
@@ -856,10 +863,10 @@ def second_test(meta, mid, age, spread, moves, variant, fresh, known_by_mode, pl
     p_holm = holm({'winner': win_p, 'opponent': opp_p})
     edge_ask = (real.signed.reindex(diff.index) - spread_cost).mean()  # real closes only: a trader does not earn the placebo drift
     return pd.DataFrame([{'variant': variant, 'test': 'winner gap at +60 (two-sided)', 'n': len(u), 'events': u.event.nunique(), 'statistic': win_stat, 'p_raw': win_p, 'p_holm': p_holm['winner'],
-                          'fresh': fresh, 'opponent_known_by': known_by_mode, 'status': 'exploratory', 'cost_view_edge_at_ask': (u.implied - ask).mean(), 'cost_view_definition': WINNER_EDGE,
+                          'fresh': fresh, 'opponent_known_by': known_by_mode, 'status': WINNER_STATUS, 'cost_view_edge_at_ask': (u.implied - ask).mean(), 'cost_view_definition': WINNER_EDGE,
                           'cost_view_edge_net_fee': (u.implied - ask - win_fee).mean()},
                          {'variant': variant, 'test': 'next-round opponent signed move at +60 vs placebo (one-sided)', 'n': len(diff), 'events': diff.index.str.split(':').str[0].nunique(),
-                          'statistic': opp_stat, 'p_raw': opp_p, 'p_holm': p_holm['opponent'], 'fresh': fresh, 'opponent_known_by': known_by_mode, 'status': 'pre-registered',
+                          'statistic': opp_stat, 'p_raw': opp_p, 'p_holm': p_holm['opponent'], 'fresh': fresh, 'opponent_known_by': known_by_mode, 'status': OPPONENT_STATUS,
                           'cost_view_edge_at_ask': edge_ask, 'cost_view_definition': OPPONENT_EDGE, 'cost_view_edge_net_fee': edge_ask - real.fee.reindex(diff.index).mean()}])
 
 
@@ -1013,6 +1020,125 @@ def jump_figure(table):
          'other_players/other_players_jump.png')
 
 
+# Args: meta, mid, age from other_players_grid; moves (DataFrame) from elimination_moves.
+# Returns: DataFrame, one row per sample (SAMPLES) and measure (real closes, time-matched placebo, real minus placebo): status 'exploratory', n, events, mean, ci_lo, ci_hi (dollars,
+#          standard errors clustered by event). Writes OUT / 'other_players/opponent_late_move.csv'.
+# Goal: descriptive look at the next-round opponent's title move after the first 5 minutes: change from +5 to +60 min after the close, signed like the registered test (+1 if the winner's
+#       match price at the reference is below upset_cutoff, else -1), against the same change at time-matched fake closes (mean per close, same opponent). Both quotes two-sided
+#       (fresh sample: also under fresh_max_age_min old). Not a test: no p-value; the registered test is unchanged.
+def opponent_late_move(meta, mid, age, moves):
+    lo, hi = 1 + int(np.flatnonzero(GRID == 5)[0]), 1 + I60
+    rows = []
+    for sample, fresh in SAMPLES.items():
+        ok = ~np.isnan(mid) & ((age <= CFG['fresh_max_age_min']) if fresh else True)
+        change = np.where(ok[:, lo] & ok[:, hi], mid[:, hi] - mid[:, lo], np.nan)
+        opp = meta.assign(change=change)[meta.group == 'next-round opponent'].merge(moves[['event', 'match_id', 'match_ref']], on=['event', 'match_id']).dropna(subset=['match_ref', 'change'])
+        opp = opp.assign(signed=opp.change * np.where(opp.match_ref < CFG['upset_cutoff'], 1, -1))
+        real, fake = opp[opp.kind == 'real'].set_index('close_id').signed, opp[opp.kind == TM].groupby('close_id').signed.mean()
+        diff = (real - fake).dropna()
+        for measure, values in (('real closes', real), ('time-matched placebo (mean per close)', fake), ('real minus placebo', diff)):
+            rows.append({'sample': sample, 'measure': measure, 'status': 'exploratory', **clustered_mean(values.to_numpy(), values.index.str.split(':').str[0])})
+    table = pd.DataFrame(rows)
+    table.to_csv(OUT / 'other_players/opponent_late_move.csv', index=False)
+    return table
+
+
+# Args: meta, mid, age from other_players_grid; moves (DataFrame) from elimination_moves.
+# Returns: DataFrame, one row per sample (SAMPLES) and window (reference to +60, +5 to +60): closes_with_move = real next-round-opponent closes (match price known) with a usable move,
+#          n_all / events_all / mean_all = closes with a time-matched placebo mean (real minus placebo, dollars, signed like the registered test), their events and mean;
+#          n_shared / events_shared / mean_shared / ci_lo / ci_hi = the same on the closes that have a placebo in both windows (ci event-clustered). Writes opponent_same_closes.csv.
+# Goal: put the registered window (reference to +60) and the exploratory window (+5 to +60) on the same closes and show where each count drops. Fresh = both ends under fresh_max_age_min old
+#       (the +5 to +60 window never looks at the reference quote, so it keeps closes whose reference quote is stale). Descriptive.
+def opponent_same_closes(meta, mid, age, moves):
+    windows = {'reference to +60': 0, '+5 to +60': 1 + int(np.flatnonzero(GRID == 5)[0])}
+    rows = []
+    for sample, fresh in SAMPLES.items():
+        ok = ~np.isnan(mid) & ((age <= CFG['fresh_max_age_min']) if fresh else True)
+        signed = {}
+        for window, start in windows.items():
+            change = np.where(ok[:, start] & ok[:, 1 + I60], mid[:, 1 + I60] - mid[:, start], np.nan)
+            opp = meta.assign(change=change)[meta.group == 'next-round opponent'].merge(moves[['event', 'match_id', 'match_ref']], on=['event', 'match_id']).dropna(subset=['match_ref'])
+            opp = opp.assign(signed=opp.change * np.where(opp.match_ref < CFG['upset_cutoff'], 1, -1)).dropna(subset=['change'])
+            real, fake = opp[opp.kind == 'real'].set_index('close_id').signed, opp[opp.kind == TM].groupby('close_id').signed.mean()
+            signed[window] = (real, (real - fake).dropna())
+        same = signed['reference to +60'][1].index.intersection(signed['+5 to +60'][1].index)
+        for window, (real, diff) in signed.items():
+            on_same, all_stats = diff.loc[same], clustered_mean(diff.to_numpy(), diff.index.str.split(':').str[0])
+            shared = clustered_mean(on_same.to_numpy(), on_same.index.str.split(':').str[0])
+            rows.append({'sample': sample, 'window': window, 'closes_with_move': len(real),
+                         'n_all': all_stats['n'], 'events_all': all_stats['events'], 'mean_all': all_stats['mean'],
+                         'n_shared': shared['n'], 'events_shared': shared['events'], 'mean_shared': shared['mean'], 'ci_lo': shared['ci_lo'], 'ci_hi': shared['ci_hi']})
+    table = pd.DataFrame(rows)
+    table.to_csv(OUT / 'other_players/opponent_same_closes.csv', index=False)
+    return table
+
+
+# Args: moves (DataFrame) from elimination_moves.
+# Returns: DataFrame, usable winner rows (elimination_usable) plus loser_ref / loser_age_ref (loser's title midpoint and quote age at ELIM_REF; NaN if no outright market or quote).
+def winner_joined(moves):
+    ob, mb, mo, mm, ev = load_elimination_inputs()
+    refs = []
+    for tid in ev.tourney_id:
+        _, _, out, wins = event_wins(tid, mo, mm, CONFIG['match_overrides']['left_at_close'])
+        for w in wins.itertuples():
+            if w.loser in out.index:
+                lose = out.loc[w.loser]
+                mid, _, age = quote(ob.get(lose.ticker), w.close_ts + 60 * ELIM_REF, lose.close_ts)
+                refs.append({'match_id': w.match_id, 'loser_ref': mid, 'loser_age_ref': age})
+    usable = elimination_usable(moves)
+    return usable.merge(pd.DataFrame(refs, columns=['match_id', 'loser_ref', 'loser_age_ref']), on='match_id', how='left')
+
+
+# Args: moves (DataFrame) from elimination_moves.
+# Returns: DataFrame, one row per sample (SAMPLES; fresh = title quotes at the reference, -5, +5, +60 and the loser's at the reference all under fresh_max_age_min old): wins (usable
+#          winner rows), no_loser_price (dropped: loser has no outright market or no two-sided quote at the reference), n, events, then for the pair gap (title at +60 minus winner's
+#          plus loser's title price at the reference) and the implied gap (title at +60 minus title / match price, on the same rows): mean, ci_lo, ci_hi (event-clustered), median.
+#          Writes OUT / 'other_players/winner_pair_check.csv'.
+# Goal: winner check with no match-price denominator: after a win the winner's title price should hold the title chance of both players of that match. Descriptive.
+def winner_pair_check(moves):
+    joined = winner_joined(moves).dropna(subset=['move_60'])
+    rows = []
+    for sample, fresh in SAMPLES.items():
+        d = joined
+        if fresh:
+            d = d[(d.age_ref <= CFG['fresh_max_age_min']) & (d['age_-5'] <= CFG['fresh_max_age_min']) & (d.age_5 <= CFG['fresh_max_age_min']) & (d.age_60 <= CFG['fresh_max_age_min'])
+                  & (d.loser_age_ref <= CFG['fresh_max_age_min'])]
+        kept = d.dropna(subset=['loser_ref'])
+        pair, implied = kept.mid_60 - (kept.out_ref + kept.loser_ref), kept.excess_60
+        row = {'sample': sample, 'wins': len(d), 'no_loser_price': len(d) - len(kept), 'n': len(kept), 'events': kept.event.nunique()}
+        for name, v in (('pair_gap', pair), ('implied_gap', implied)):
+            c = clustered_mean(v.to_numpy(), kept.event.to_numpy())
+            row |= {f'{name}_mean': c['mean'], f'{name}_ci_lo': c['ci_lo'], f'{name}_ci_hi': c['ci_hi'], f'{name}_median': v.median()}
+        rows.append(row)
+    table = pd.DataFrame(rows)
+    table.to_csv(OUT / 'other_players/winner_pair_check.csv', index=False)
+    return table
+
+
+# Args: moves (DataFrame) from elimination_moves; times (list of int) minutes after the close.
+# Returns: DataFrame, one row per sample (SAMPLES) and time: n, events (same rows at every time: loser priced and title quote at all times; fresh = also all those quotes, the reference
+#          and the loser's under fresh_max_age_min old), then pair_gap and implied_gap (title at that time minus winner's plus loser's title price / minus implied price): mean, ci_lo,
+#          ci_hi (event-clustered), median. Writes OUT / 'other_players/winner_pair_times.csv'.
+# Goal: how the winner pair gap evolves after the close, on one fixed set of rows. Descriptive, exploratory.
+def winner_pair_times(moves, times=(5, 15, 60, 120)):
+    joined = winner_joined(moves).dropna(subset=['loser_ref'] + [f'mid_{k}' for k in times])
+    rows = []
+    for sample, fresh in SAMPLES.items():
+        d = joined
+        if fresh:
+            d = d[(d.age_ref <= CFG['fresh_max_age_min']) & (d.loser_age_ref <= CFG['fresh_max_age_min'])
+                  & np.logical_and.reduce([d[f'age_{k}'] <= CFG['fresh_max_age_min'] for k in times])]
+        for k in times:
+            row = {'sample': sample, 'minutes_after': k, 'n': len(d), 'events': d.event.nunique()}
+            for name, v in (('pair_gap', d[f'mid_{k}'] - (d.out_ref + d.loser_ref)), ('implied_gap', d[f'excess_{k}'])):
+                c = clustered_mean(v.to_numpy(), d.event.to_numpy())
+                row |= {f'{name}_mean': c['mean'], f'{name}_ci_lo': c['ci_lo'], f'{name}_ci_hi': c['ci_hi'], f'{name}_median': v.median()}
+            rows.append(row)
+    table = pd.DataFrame(rows)
+    table.to_csv(OUT / 'other_players/winner_pair_times.csv', index=False)
+    return table
+
+
 # Args: moves (DataFrame) from elimination_moves.
 # Modifies: writes the other-players tables, figures and OUT / 'other_players/second_test_results.csv' (one row per test and variant, every variant run, plus a `config` column holding the constants
 #           used as JSON), OUT / 'other_players/override_effect.csv' (what the left_at_close override changes).
@@ -1038,16 +1164,22 @@ def other_players(moves):
                  'Among two-sided (second row: also under 5 min old) quotes at that minute; grey = range over time-matched placebo draws. n = quotes at +30 min.',
                  'other_players/other_players_updated_time_matched.png', placebo=TM)
     one_close_figure(meta, mid, age)
-    kinds = [('', 'placebo'), (', time-matched placebo', TM)]
+    opponent_late_move(meta, mid, age, moves)
+    opponent_same_closes(meta, mid, age, moves)
+    winner_pair_check(moves)
+    winner_pair_times(moves)
+    # Placebo: time-matched = main, uniform = logged variant. Quote rule: fresh two-sided = main weight, any-age two-sided = secondary, plus any-age on the closes fresh keeps.
+    kinds = [('', TM), (', uniform placebo (logged variant)', 'placebo')]
     results = []
     for suffix, placebo in kinds:
-        results += [second_test(meta, mid, age, spread, moves, 'primary: two-sided, opponent known by reference' + suffix, False, CFG['opponent_known_by'], placebo),
-                    second_test(meta, mid, age, spread, moves, 'variant: fresh under 5 min' + suffix, True, CFG['opponent_known_by'], placebo)]
+        results += [second_test(meta, mid, age, spread, moves, 'main: fresh two-sided, opponent known by reference' + suffix, True, CFG['opponent_known_by'], placebo),
+                    second_test(meta, mid, age, spread, moves, 'secondary: any-age two-sided' + suffix, False, CFG['opponent_known_by'], placebo),
+                    second_test(meta, mid, age, spread, moves, 'any-age two-sided, closes fresh keeps' + suffix, False, CFG['opponent_known_by'], placebo, on_fresh_closes=True)]
     results.append(winner_splits(moves))
     meta2, mid2, age2, spread2 = other_players_grid('close')
-    results += [second_test(meta2, mid2, age2, spread2, moves, 'variant: opponent known by close' + suffix, False, 'close', placebo) for suffix, placebo in kinds]
-    alone = [r[r.test.str.startswith('next-round')].assign(variant=lambda d: d.variant + ', opponent alone (no Holm partner)', p_holm=lambda d: d.p_raw) for r in (results[0], results[2])]
-    results += alone  # the opponent test as the only test: Holm adjustment = raw p
+    results += [second_test(meta2, mid2, age2, spread2, moves, 'variant: any-age two-sided, opponent known by close' + suffix, False, 'close', placebo) for suffix, placebo in kinds]
+    alone = [r[r.test.str.startswith('next-round')].assign(variant=lambda d: d.variant + ', opponent alone (no Holm partner)', p_holm=lambda d: d.p_raw) for r in results[:2]]
+    results += alone  # the opponent test as the only test (time-matched placebo, fresh and any age): Holm adjustment = raw p
     winner_noise_control(moves)
     ms = pd.read_csv(KALSHI / 'kalshi_milestones.csv.gz', usecols=['event_ticker', 'start_date']).dropna().drop_duplicates('event_ticker')
     starts = (pd.to_datetime(ms.start_date, utc=True) - pd.Timestamp('1970', tz='UTC')).dt.total_seconds().set_axis(ms.event_ticker)  # match_id equals the milestone's event ticker
@@ -1058,6 +1190,82 @@ def other_players(moves):
     real, real0 = meta[meta.kind == 'real'], meta0[meta0.kind == 'real']
     pd.DataFrame([{'player_closes_with_override': len(real), 'player_closes_without': len(real0), 'closes_with': real.close_id.nunique(), 'closes_without': real0.close_id.nunique()}]
                  ).to_csv(OUT / 'other_players/override_effect.csv', index=False)
+
+
+# Args: bins (DataFrame) reports/calibration_bins.csv rows.
+# Returns: (DataFrame, DataFrame) main clean-split rows (all tours and rounds, 0.02 x 3 of 10) for 15 min before and 30 min after the detected start.
+# Modifies: nothing. Goal: pick the same-matches before/after rows for the reliability diagram.
+def calibration_before_after_rows(bins):
+    main = bins[(bins['tour'] == 'all') & (bins['round'] == 'all') & bins['sample'].str.contains('0.02 x 3 of 10')]
+    return (main[main['sample'].str.endswith('15 min before')].sort_values('mean_price'),
+            main[main['sample'].str.endswith('30 min after')].sort_values('mean_price'))
+
+
+# Args: bins_path (Path) calibration_bins.csv.
+# Returns: None. Modifies: writes OUT / 'calibration/reliability_before_after.png'.
+# Goal: reliability diagram: bin mean price (x) vs win rate (y), same matches 15 min before and 30 min after the detected start, 95% event-bootstrap intervals, n per bin, 45-degree line.
+def calibration_reliability(bins_path=Path('reports/calibration_bins.csv')):
+    before, after = calibration_before_after_rows(pd.read_csv(bins_path))
+    fig, ax = plt.subplots(figsize=(7, 6))
+    ax.plot([0, 0.5], [0, 0.5], color=INK2, lw=1, ls='--', label='Perfect calibration (45-degree line)')
+    for rows, color, label, dodge in [(before, BLUE, '15 min before start', -0.004), (after, ORANGE, '30 min after start', 0.004)]:
+        x, y = rows['mean_price'].to_numpy() + dodge, rows['win_rate'].to_numpy()
+        ax.errorbar(x, y, yerr=[y - rows['win_ci_lo'], rows['win_ci_hi'] - y], fmt='o', color=color, ms=7, lw=2, capsize=3, mec='white', label=label)
+        edge = rows['win_ci_hi'] if dodge < 0 else rows['win_ci_lo']  # before: count above its interval; after: below
+        for xi, yi, n in zip(x, edge, rows['n']):
+            ax.annotate(f'n={n}', (xi, yi), textcoords='offset points', xytext=(0, 5 if dodge < 0 else -12), ha='center', fontsize=8, color=INK2)
+    ax.set_xlim(0, 0.5), ax.set_ylim(0, 0.6)
+    ax.set_xlabel('Price of the lower-priced player (bin mean)'), ax.set_ylabel('Share who won')
+    ax.legend(frameon=False, loc='lower right')
+    save(fig, 'Match price vs win rate, before and after the detected start',
+         'Same matches at both times (fresh quotes); bars = 95% intervals, bootstrap by event; counts per bin on the plot', 'calibration/reliability_before_after.png')
+
+
+# Args: table (DataFrame) lag_regression.csv rows (all variants).
+# Returns: dict {'primary': DataFrame, 'sim': DataFrame}: primary live/placebo rows, and the no-delay simulation rows (kind sim, group All rounds, every variant).
+# Modifies: nothing. Goal: split the lag-regression table into what the figure draws.
+def lag_regression_parts(table):
+    return {'primary': table[(table['variant'] == 'primary') & table['kind'].isin(['real', 'placebo'])], 'sim': table[(table['kind'] == 'sim') & ~table['variant'].str.contains('held-out')]}  # held-out-event simulations are in the csv only  # noqa: E501
+
+
+# Args: csv_path (Path) lag_regression.csv.
+# Returns: None. Modifies: writes OUT / 'lag_regression/lag_regression.png' (replaces the one written by lag_regression.py).
+# Goal: the lag-regression figure (cumulative title response by lag, live match vs placebo, per round group) plus, on the All rounds panel, the no-delay simulation band: what the live
+#       curve would be if the title price answered the match price with no delay (band = min-max over simulation draws; numbers are read from the csv).
+def lag_regression_with_sim(csv_path=Path('data_visualization/lag_regression/lag_regression.csv')):
+    parts = lag_regression_parts(pd.read_csv(csv_path))
+    prim, sim = parts['primary'], parts['sim']
+    groups = list(dict.fromkeys(prim['group']))  # csv order: All rounds first
+    fig, axes = plt.subplots(1, len(groups), figsize=(17, 4.3), sharey=True, squeeze=False)
+    axes = axes[0]
+    for ax, group in zip(axes, groups):
+        for kind, color, label in (('placebo', '#9a9a9a', 'Placebo (no match in progress)'), ('real', BLUE, 'Live match')):
+            d = prim[(prim['group'] == group) & (prim['kind'] == kind)]
+            ax.fill_between(d['lag'], d['cum_lo'], d['cum_hi'], color=color, alpha=0.2, lw=0)
+            ax.plot(d['lag'], d['cum_at_lag'], color=color, lw=2, label=label)
+        if group == 'All rounds':  # simulated no-delay response: band, mean line, one style per variant
+            for variant, d in sim.groupby('variant', sort=True):  # (sensitivity rows are in the csv and manifest only)  orange = fresh title quote every minute (floor), purple = real title quote times (stale-aware); solid = noise + tick  # noqa: E501
+                if 'sensitivity' in variant:
+                    continue
+                d, color = d.sort_values('lag'), ('#7b3fb0' if variant.startswith('stale') else ORANGE)
+                ax.fill_between(d['lag'], d['cum_lo'], d['cum_hi'], color=color, alpha=0.3, lw=0)
+                ax.plot(d['lag'], d['cum_at_lag'], color=color, lw=1.5, ls='-' if 'noise + tick' in variant else ':', label=variant.replace('no-delay simulation', 'No-delay simulation').replace('stale-quote No', 'Stale-quote no'))  # noqa: E501
+        r = prim[(prim['group'] == group) & (prim['kind'] == 'real')].iloc[0]
+        ax.axhline(0, color=INK2, lw=0.8)
+        ax.set_title(f'{group}: {int(r["n_rows"]):,} minutes, {int(r["n_events"])} events\nlag 0: {r["lag0_effect"]:.3f}; cumulative at lag 10: {r["cum_at_lag10"]:.3f}\n'
+                     f'delayed (lags 1-10): {r["delayed"]:.3f} [{r["delayed_lo"]:.3f}, {r["delayed_hi"]:.3f}]\ndelayed share: {100 * r["delayed_share"]:.0f}%'
+                     f' [{100 * r["delayed_share_lo"]:.0f}, {100 * r["delayed_share_hi"]:.0f}]', fontsize=8.5)
+        ax.set(xlabel='Lag (minutes)', xticks=range(0, int(prim['lag'].max()) + 1, 2))
+    axes[0].set_ylabel('Cumulative response of title price\nto a $1 match-price change')
+    fig.tight_layout(rect=(0, 0, 1, 0.80))
+    fig.legend(*axes[0].get_legend_handles_labels(), frameon=False, fontsize=8.5, loc='upper center', bbox_to_anchor=(0.5, 0.0), ncol=3)  # below the panels: 6 entries would cover the first panel's curves and tick labels  # noqa: E501
+    fig.suptitle('Cumulative response of the title price to the match price, by lag', x=0.01, ha='left', fontsize=13, color=INK, y=0.995)
+    fig.text(0.01, 0.945, ('Title-price change per minute on own match-price change at lags 0-10 min, quotes two-sided and under 5 min old; live matches vs same hours with no match; '
+                           'bands = 95% intervals clustered by event.\nBrackets = 95% wild cluster bootstrap by event. Orange / purple (All rounds panel) = no-delay simulation with a fresh title quote every minute / with the real title quote times: the curve if the title '  # noqa: E501
+                           'price reacted at once, with only price noise and the $0.01 tick; band = range over simulation draws.'), ha='left', va='top', fontsize=9, color=INK2)
+    (OUT / 'lag_regression').mkdir(parents=True, exist_ok=True)
+    fig.savefig(OUT / 'lag_regression/lag_regression.png', dpi=150, bbox_inches='tight', facecolor='white')
+    plt.close(fig)
 
 
 if __name__ == '__main__':
@@ -1080,3 +1288,5 @@ if __name__ == '__main__':
     elimination_path(moves)
     elimination_gap(moves)
     other_players(moves)
+    calibration_reliability()
+    lag_regression_with_sim()  # after lag_regression.py: replaces its png with the version that has the no-delay band

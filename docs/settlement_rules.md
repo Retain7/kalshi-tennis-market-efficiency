@@ -1,4 +1,4 @@
-# Settlement rules (spec 3.4)
+# Settlement rules
 
 Sources: `rules_primary` / `rules_secondary` in saved market JSON (`data/raw/kalshi_tdm/markets_*`, `match_lists`, `data/raw/kalshi/markets_KXATPMATCH_*`), one distinct text per template with player, tournament and year masked; and https://docs.kalshi.com/getting_started/market_settlement.md (fetched 2026-11-27). The Kalshi contract-terms PDF/rulebook was not retrieved; the docs page says nothing on cancellation, void or disputes.
 
@@ -8,7 +8,7 @@ General (docs): "Settlement occurs when a market's outcome is determined"; Yes h
 - Primary: "If <P> wins the <Y> <T> professional tennis tournament, then the market resolves to Yes."
 - Pre-tournament withdrawal, forfeit, walkover (any removal): "If the participant forfeits, withdraws from consideration, or takes any official action that removes them from being able to win the <Y> <T> professional tennis tournament, the market will resolve No for that participant."
 - Retirement mid-tournament: covered only by the line above (a player who retires cannot win, so No); no separate text.
-- Lucky loser / late entrant: no text. Only listed players have markets; a player not listed has no contract (see D6, no "Other" market).
+- Lucky loser / late entrant: no text. Only listed players have markets; a player not listed has no contract (no "Other" market exists).
 - Wording differences: curly quotes around No (“No”) in KXAOMEN, KXAOWOMEN, KXFOMEN, KXFOWOMEN, KXIWMEN, KXIWWOMEN (2026-01-29 to 2026-06-07; 222 markets); 3 KXAOWOMEN-26 markets omit "Women's" in the tournament name. 2025 single-tournament series (KXFOMENSINGLES-25, KXFOWOMENSINGLES-25 and similar; 1,345 markets across 19 series incl. some non-outright props, 2025-02 to 2026-09) have an empty `rules_secondary`; their primary reads "If <P> wins the French Open Women's/Men's Singles Championship, then the market resolves to Yes." so the withdrawal rule is not stated there.
 
 ## Match markets (KXATPMATCH, KXWTAMATCH)

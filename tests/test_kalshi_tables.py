@@ -1,4 +1,4 @@
-"""Tests for src/tdm/io/kalshi_tables.py (B6) and src/tdm/analysis/b_quality.py (B7b): unit conversion, schema variants, null handling, checks. No network."""
+"""Tests for src/tdm/io/kalshi_tables.py (processed tables) and src/tdm/analysis/b_quality.py (outright quality checks): unit conversion, schema variants, null handling, checks. No network."""
 import gzip
 import json
 

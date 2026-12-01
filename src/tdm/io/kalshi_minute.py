@@ -1,4 +1,4 @@
-"""B4: 1-minute candles and trades for the in-scope outright markets (reports/in_scope_events.csv), saved raw.
+"""1-minute candles and trades for the in-scope outright markets (reports/in_scope_events.csv), saved raw.
 - Candles: data/raw/kalshi_tdm/candles_1m/<ticker>.json.gz; trades: data/raw/kalshi_tdm/trades/<ticker>.json.gz.
 - Window per market: open_time to close_time + 1h (same as the hourly files). Files are written once, never overwritten.
 - Tier routing: a market in the historical list uses /historical endpoints, otherwise live. Live markets must open after the cutoff.

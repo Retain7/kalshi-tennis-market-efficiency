@@ -8,6 +8,13 @@ import pytest
 sys.path.insert(0, 'data_visualization')
 import make_figures as mf  # noqa: E402
 
+@pytest.fixture(autouse=True)
+def tmp_out(tmp_path, monkeypatch):  # every test writes to a temp folder, never to data_visualization/
+    monkeypatch.setattr(mf, 'OUT', tmp_path)
+    for d in ('other_players', 'elimination'):
+        (tmp_path / d).mkdir(exist_ok=True)
+
+
 POS = {i: i for i in range(16)}  # player id = slot, draw of 16: quarters of 4, halves of 8
 
 
@@ -297,3 +304,165 @@ def test_big_match_moves_wide_gap_is_filtered_out(monkeypatch):
     mb = {'w': book([(0, .49, .51), (1200, 0.01, .99), (1260, .09, .11)])}  # wide gap one minute, then tight: the .40 move is not counted as filtered
     t = mf.big_match_moves((None, mb, None, None, ev), pd.Series({'M': 0.0}), 6 * 3600, 600).iloc[0]
     assert t['moves_0.18_filtered'] == 0 and t.minutes_filtered < t.minutes
+
+
+def late_move_inputs():
+    # closes A (upset predicted, sign +1) and B (match_ref .8, sign -1); a third close C has no +60 quote. Columns: 0 = reference, 1 + index(+5), 1 + I60.
+    lo, hi = 1 + int(np.flatnonzero(mf.GRID == 5)[0]), 1 + mf.I60
+    rows = [('A', 'A:1', 'real', .10, .15), ('A', 'A:1', mf.TM, .10, .11), ('B', 'B:1', 'real', .20, .17), ('B', 'B:1', mf.TM, .20, .20),
+            ('C', 'C:1', 'real', .20, np.nan), ('C', 'C:1', mf.TM, .20, .20)]
+    meta = pd.DataFrame({'event': [r[0] for r in rows], 'close_id': [r[1] for r in rows], 'match_id': 1, 'kind': [r[2] for r in rows], 'draw': 0, 'group': 'next-round opponent'})
+    mid, age = np.full((6, 80), np.nan, np.float32), np.zeros((6, 80), np.float32)
+    mid[:, lo], mid[:, hi] = [r[3] for r in rows], [r[4] for r in rows]
+    moves = pd.DataFrame({'event': ['A', 'B', 'C'], 'match_id': 1, 'match_ref': [.3, .8, .3]})
+    return meta, mid, age, moves, lo
+
+
+# opponent_late_move: +5 to +60 change, signed, real minus time-matched placebo; NaN closes dropped; fresh sample drops stale quotes; writes the csv.
+def test_opponent_late_move_signed_difference_and_fresh(tmp_path, monkeypatch):
+    monkeypatch.setattr(mf, 'OUT', tmp_path)
+    meta, mid, age, moves, lo = late_move_inputs()
+    t = mf.opponent_late_move(meta, mid, age, moves).set_index(['sample', 'measure'])
+    assert (t.status == 'exploratory').all() and (tmp_path / 'other_players/opponent_late_move.csv').exists()
+    real = t.loc[('all two-sided', 'real closes')]
+    assert real.n == 2 and real.events == 2 and real['mean'] == pytest.approx((0.05 + 0.03) / 2)  # B: -0.03 x -1; C dropped (no +60)
+    assert t.loc[('all two-sided', 'real minus placebo'), 'mean'] == pytest.approx((0.04 + 0.03) / 2)
+    age[0, lo] = 10  # A real is stale at +5
+    fresh = mf.opponent_late_move(meta, mid, age, moves).set_index(['sample', 'measure']).loc[('fresh two-sided', 'real closes')]
+    assert fresh.n == 1 and fresh['mean'] == pytest.approx(0.03)
+
+
+# opponent_same_closes: both windows on the closes that have both; a stale reference quote drops the reference window only in the fresh sample; counts show each drop.
+def test_opponent_same_closes_intersection_and_fresh(tmp_path, monkeypatch):
+    monkeypatch.setattr(mf, 'OUT', tmp_path)
+    meta, mid, age, moves, lo = late_move_inputs()
+    mid[:4, 0] = [.10, .10, .20, .20]  # references for A and B (and their placebos); C has no +60 quote
+    t = mf.opponent_same_closes(meta, mid, age, moves).set_index(['sample', 'window'])
+    assert (tmp_path / 'other_players/opponent_same_closes.csv').exists()
+    a, b = t.loc[('all two-sided', 'reference to +60')], t.loc[('all two-sided', '+5 to +60')]
+    assert a.closes_with_move == b.closes_with_move == 2 and a.n_shared == b.n_shared == 2 and a.n_all == 2
+    assert a.mean_shared == pytest.approx((0.05 - 0.01 + 0.03) / 2) and b.mean_shared == pytest.approx(a.mean_shared) and b.mean_all == pytest.approx(a.mean_shared)  # reference = +5 quote here
+    age[0, 0] = 10  # A real is stale at the reference: only the reference window loses it in the fresh sample
+    t = mf.opponent_same_closes(meta, mid, age, moves).set_index(['sample', 'window'])
+    a, b = t.loc[('fresh two-sided', 'reference to +60')], t.loc[('fresh two-sided', '+5 to +60')]
+    assert a.closes_with_move == 1 and b.closes_with_move == 2 and a.n_shared == b.n_shared == 1 and b.n_all == 2 and a.n_all == 1
+    assert a.mean_shared == pytest.approx(0.03) and a.events_shared == 1
+
+
+def test_opponent_late_move_empty_gives_nan_rows(tmp_path, monkeypatch):
+    monkeypatch.setattr(mf, 'OUT', tmp_path)
+    meta, mid, age, moves, _ = late_move_inputs()
+    t = mf.opponent_late_move(meta, np.full_like(mid, np.nan), age, moves)
+    assert (t.n == 0).all() and t['mean'].isna().all()
+
+
+# winner_pair_check: pair gap = title at +60 minus (winner's + loser's title price at the reference); loser without a price is dropped and counted.
+def test_winner_pair_check_pair_gap_and_dropped(tmp_path, monkeypatch):
+    monkeypatch.setattr(mf, 'OUT', tmp_path)
+    t0, ref = 100000, 100000 + 60 * mf.ELIM_REF
+    out = pd.DataFrame({'ticker': ['ow1', 'ol1', 'ow2'], 'close_ts': 10**7}, index=[1, 2, 3])  # match 2: loser 4 has no outright market
+    wins = pd.DataFrame({'match_id': ['m1', 'm2'], 'winner': [1, 3], 'loser': [2, 4], 'winner_ticker': 'x', 'loser_ticker': 'y', 'close_ts': t0, 'block': 2})
+    ob = {'ol1': book([(ref - 60, .10, .12)])}  # loser 2 mid .11
+    monkeypatch.setattr(mf, 'load_elimination_inputs', lambda: (ob, {}, None, None, pd.DataFrame({'tourney_id': ['T']})))
+    monkeypatch.setattr(mf, 'event_wins', lambda tid, mo, mm, left=None: (4, {}, out, wins))
+    m = moves_frame().iloc[:2].assign(match_id=['m1', 'm2'], event='e1')
+    m['out_ref'], m['mid_60'], m['implied'] = [.20, .20], [.35, .35], [.30, .30]
+    m['age_ref'] = [1., 1.]
+    m['mid_-5'] = m['mid_5'] = .2
+    for k in mf.ELIM_OFFSETS:
+        if f'mid_{k}' not in m:
+            m[f'mid_{k}'] = .2
+    t = mf.winner_pair_check(m).set_index('sample')
+    a = t.loc['all two-sided']
+    assert a.wins == 2 and a.no_loser_price == 1 and a.n == 1
+    assert a.pair_gap_mean == pytest.approx(.35 - (.20 + .11)) and a.implied_gap_mean == pytest.approx(.35 - .30)
+    assert t.loc['fresh two-sided', 'n'] == 1  # all ages under 5 min
+    assert (tmp_path / 'other_players/winner_pair_check.csv').exists()
+
+
+# winner_pair_times: same rows at every time (a row missing one time is dropped from all); gap = title at that time minus winner's plus loser's reference price.
+def test_winner_pair_times_same_rows_and_gap(tmp_path, monkeypatch):
+    monkeypatch.setattr(mf, 'OUT', tmp_path)
+    monkeypatch.setattr(mf, 'winner_joined', lambda moves: moves)
+    m = moves_frame().iloc[:2].assign(event='e1', out_ref=.2, loser_ref=.1, age_ref=1., loser_age_ref=1.)
+    for k in (5, 15, 60, 120):
+        m[f'mid_{k}'], m[f'excess_{k}'], m[f'age_{k}'] = [.4, .5], .05, 1.
+    m.loc[m.index[1], 'mid_120'] = np.nan  # second row lacks +120: dropped at every time
+    t = mf.winner_pair_times(m)
+    a = t[t['sample'] == 'all two-sided'].set_index('minutes_after')
+    assert (a.n == 1).all() and a.pair_gap_mean[15] == pytest.approx(.4 - .3) and a.implied_gap_mean[60] == pytest.approx(.05)
+    assert (tmp_path / 'other_players/winner_pair_times.csv').exists()
+
+
+# second_test on_fresh_closes: any-age values kept, but only the real closes with a fresh change; status labels follow the answered decisions.
+def test_second_test_on_fresh_closes_drops_stale_real_close(monkeypatch):
+    monkeypatch.setitem(mf.CFG, 'bootstrap_reps', 50)
+    i60 = 1 + mf.I60
+    rows = [('A', 'A:1', 'real', 0.10, 0.14, 0.3, 0), ('A', 'A:1', 'placebo', 0.10, 0.11, 0.3, 0),
+            ('B', 'B:1', 'real', 0.20, 0.16, 0.8, 99), ('B', 'B:1', 'placebo', 0.20, 0.20, 0.8, 0)]  # B's real +60 quote is 99 min old
+    meta = pd.DataFrame({'event': [r[0] for r in rows], 'close_id': [r[1] for r in rows], 'match_id': 1, 'kind': [r[2] for r in rows], 'draw': 0, 'group': 'next-round opponent'})
+    mid, age, spread = (np.full((4, 80), np.nan, np.float32) for _ in range(3))
+    mid[:, 0], mid[:, i60] = [r[3] for r in rows], [r[4] for r in rows]
+    age[:], age[:, i60] = 0, [r[6] for r in rows]
+    spread[:, 0] = spread[:, i60] = 0.02
+    moves = pd.DataFrame({'event': ['A', 'B'], 'match_id': 1, 'match_ref': [0.3, 0.8], 'implied': 0.5, 'out_ref': 0.1, 'stage': 'Semifinal', 'age_ref': 0.0})
+    for k in mf.ELIM_OFFSETS:
+        moves[f'mid_{k}'], moves[f'age_{k}'] = 0.2, 0.0
+    moves['spread_5'] = moves['spread_60'] = 0.02
+    both = mf.second_test(meta, mid, age, spread, moves, 'v', False, 'reference')
+    kept = mf.second_test(meta, mid, age, spread, moves, 'v', False, 'reference', on_fresh_closes=True)
+    assert both.iloc[1].n == 2 and kept.iloc[1].n == 1 and kept.iloc[1].statistic == pytest.approx(0.03)
+    assert kept.iloc[0].status == mf.WINNER_STATUS and 'optimistic' in mf.WINNER_STATUS
+
+
+def test_calibration_reliability_picks_main_rows_and_writes_png(tmp_path):
+    base = 'clean split, does not depend on the close: same matches, detected start (0.02 x 3 of 10), '
+    rows = []
+    for suffix in ['15 min before', '30 min after', '15 min before [sensitivity]', '30 min after [scheduled start only]']:
+        for i in range(2):
+            rows.append(dict(bin=f'b{i}', n=10, events=3, mean_price=0.1 + 0.2 * i, win_rate=0.1 + 0.2 * i, win_ci_lo=0.0, win_ci_hi=0.7,
+                             sample=base + suffix, tour='all', round='all'))
+    rows.append(dict(rows[0], tour='ATP'))  # other tour must be ignored
+    bins = pd.DataFrame(rows)
+    before, after = mf.calibration_before_after_rows(bins)
+    assert len(before) == 2 and len(after) == 2
+    bins.to_csv(tmp_path / 'bins.csv', index=False)
+    mf.calibration_reliability(tmp_path / 'bins.csv')
+    assert (tmp_path / 'calibration' / 'reliability_before_after.png').exists()
+
+
+def lag_table():  # minimal lag_regression.csv: one primary group (real + placebo) and two simulation variants, lags 0-2
+    rows = []
+    for variant, group, kind, base in [('primary', 'All rounds', 'real', 0.05), ('primary', 'All rounds', 'placebo', 0.0),
+                                       ('no-delay simulation: noise + tick', 'All rounds', 'sim', 0.14), ('no-delay simulation: noise only', 'All rounds', 'sim', 0.13),
+                                       ('stale-quote no-delay simulation: noise + tick', 'All rounds', 'sim', 0.12), ('no-delay simulation: noise + tick [held-out events]', 'All rounds', 'sim', 0.11),
+                                       ('live window 4 h', 'All rounds', 'real', 0.9)]:
+        for lag in range(3):
+            rows.append(dict(variant=variant, group=group, kind=kind, lag=lag, cum_at_lag=base, cum_lo=base - 0.01, cum_hi=base + 0.01, lag0_effect=0.05, cum_at_lag10=0.14,
+                             delayed=0.09, delayed_lo=0.08, delayed_hi=0.1, delayed_share=0.6, delayed_share_lo=0.5, delayed_share_hi=0.7, n_rows=100, n_events=5))
+    return pd.DataFrame(rows)
+
+
+def test_lag_regression_parts_split():
+    parts = mf.lag_regression_parts(lag_table())
+    assert set(parts['primary']['variant']) == {'primary'} and set(parts['primary']['kind']) == {'real', 'placebo'}
+    assert set(parts['sim']['kind']) == {'sim'} and parts['sim']['variant'].nunique() == 3 and len(parts['sim']) == 9  # held-out simulations are left out of the figure
+
+
+def test_lag_regression_parts_no_sim_rows():
+    parts = mf.lag_regression_parts(lag_table().query("kind != 'sim'"))
+    assert parts['sim'].empty and not parts['primary'].empty
+
+
+def test_lag_regression_with_sim_writes_png(tmp_path):
+    csv = tmp_path / 'lag.csv'
+    lag_table().to_csv(csv, index=False)
+    mf.lag_regression_with_sim(csv)
+    assert (tmp_path / 'lag_regression' / 'lag_regression.png').stat().st_size > 0
+
+
+def test_lag_regression_with_sim_works_without_sim_rows(tmp_path):
+    csv = tmp_path / 'lag.csv'
+    lag_table().query("kind != 'sim'").to_csv(csv, index=False)
+    mf.lag_regression_with_sim(csv)
+    assert (tmp_path / 'lag_regression' / 'lag_regression.png').exists()

@@ -1,9 +1,11 @@
 """Lag regression (PROJECT_SPEC.md I.1 items 1-2): does a player's title (outright) price follow his match price with a delay?
+- Exploratory; delayed share not separated from sticky quotes.
 - Per live match and per player: title-price change per minute regressed on the player's own match-price change at lags 0..10 minutes (no intercept), errors clustered by event.
 - Quotes: two-sided and under fresh_max_age_min old at both ends of every change (variant: any age). Live window = scheduled start (milestones) to the match close.
 - Placebo: same players, same clock hours shifted by whole days, no match window of the event overlapping; same regression, for comparison.
 - Variants (config): windows 4 / 8 h, any quote age, and two change-event versions (outright candles whose bid or ask changed; outright trade prices that changed) with the match change cumulated
   since the outright's previous change (event_rows, trade_books).
+- Also: lags 5-10 part (beta of lags 5..10), stale-quote no-delay simulation (real title quote times), held-out draw of 10 events (draw_holdout) with the same fit and simulations on them.
 - Writes data_visualization/lag_regression/lag_regression.csv, lag_regression.png and reports/lag_regression_manifest.md. Constants: config/default.yaml, lag_regression.
 Run from the project root: python3 src/tdm/analysis/lag_regression.py   (the trading check of I.1 item 3 is not built)
 """
@@ -22,6 +24,7 @@ import make_figures as mf  # noqa: E402
 
 CFG = yaml.safe_load(Path('config/default.yaml').read_text())['lag_regression']
 LAGS = CFG['max_lag_min']
+LATE = 5  # first lag of the lags 5-10 part: clear of the quote-age problem of lags 1-4
 STAGE_GROUPS = ['Earlier rounds', 'Round of 16', 'Quarterfinal', 'Semifinal']
 GROUPS = ['All rounds'] + STAGE_GROUPS
 CSV_OUT, PNG_OUT, MANIFEST = Path('data_visualization/lag_regression/lag_regression.csv'), 'lag_regression/lag_regression.png', Path('reports/lag_regression_manifest.md')
@@ -119,6 +122,14 @@ def trade_books(trades):
     return {t: (g.ts.to_numpy(float), g.price.to_numpy() / 1e4, g.price.to_numpy() / 1e4) for t, g in last.groupby('ticker')}
 
 
+# Args: books (dict) ticker -> (ts, bid, ask) from make_figures.book.
+# Returns: dict ticker -> (ts, 1 - ask, 1 - bid): the book of the opposite side of the same market (1 - the price), two-sided exactly when the original is.
+# Modifies: nothing.
+# Goal: read a player's match price as 1 minus his opponent's separate match market.
+def flipped_books(books):
+    return {t: (ts, 1 - ask, 1 - bid) for t, (ts, bid, ask) in books.items()}
+
+
 # Args: b_out (tuple|None) outright book from make_figures.book; out_close (int) market close; begin, end (float) window in seconds.
 # Returns: ndarray of 3 ints: minutes of [begin, end) with a two-sided outright quote, with only one side quoted (carried candle, a side empty), with no quote (no candle yet or market closed).
 # Modifies: nothing.
@@ -162,11 +173,12 @@ def cumulative_response(beta, cov, n_clusters):
 
 
 # Args: ev (DataFrame) events (event, tourney_id); inputs (tuple) make_figures.load_elimination_inputs outputs; starts (Series) match_id -> scheduled start seconds; cap_s, fresh, max_age, as in
-#          CFG; rows_fn = window_rows (minute grid) or event_rows; leads (int) 0 = the lag regression, > 0 = the lead check (lag 0 plus `leads` future match changes).
+#          CFG; rows_fn = window_rows (minute grid) or event_rows; leads (int) 0 = the lag regression, > 0 = the lead check (lag 0 plus `leads` future match changes);
+#          opponent_reading (bool) read the match move from the OPPONENT's match market instead (inputs[1] must then be flipped_books of the match books): 1 - opponent price.
 # Returns: (rows, counts): rows = dict (kind, group) -> [X, y, event labels] lists of chunks, kind 'real' or 'placebo'; counts = dict of matches and windows used and dropped.
 # Modifies: nothing.
 # Goal: every regression row of one variant. Matches: clean-settled main-draw matches before the final with a usable start; players: those with an outright market.
-def build_rows(ev, inputs, starts, cap_s, fresh, max_age, leads=0, rows_fn=window_rows):
+def build_rows(ev, inputs, starts, cap_s, fresh, max_age, leads=0, rows_fn=window_rows, opponent_reading=False):
     ob, mb, mo, mm, _ = inputs
     rows = {(k, g): [] for k in ('real', 'placebo') for g in GROUPS}
     counts = dict(matches=0, dropped_unusable_start=0, player_windows=0, placebo_windows=0, no_placebo_window=0, minutes_two_sided=0, minutes_one_sided=0, minutes_no_quote=0)
@@ -184,7 +196,9 @@ def build_rows(ev, inputs, starts, cap_s, fresh, max_age, leads=0, rows_fn=windo
             stage = {size // 2: 'Semifinal', size // 4: 'Quarterfinal', size // 8: 'Round of 16'}.get(w.block, 'Earlier rounds')
             fakes = placebo_windows(begin, w.close_ts, others, CFG['placebo_draws'], CFG['placebo_max_shift_days'])
             counts['no_placebo_window'] += int(not fakes)
-            for pid, ticker in ((w.winner, w.winner_ticker), (w.loser, w.loser_ticker)):
+            pairs = ((w.winner, w.winner_ticker, w.loser_ticker), (w.loser, w.loser_ticker, w.winner_ticker))
+            for pid, own_ticker, other_ticker in pairs:
+                ticker = other_ticker if opponent_reading else own_ticker  # match market the match move is read from
                 if pid not in out.index:
                     continue
                 o = out.loc[pid]
@@ -211,7 +225,8 @@ def stack(chunks, width):
 
 
 # Args: X (ndarray n x p); y (ndarray n); clusters (ndarray n) event label per row; reps (int) bootstrap draws; seed (int).
-# Returns: (delayed_ci, share_ci): 95% percentile intervals (2 floats each) of the delayed part (sum of beta lags 1..p-1) and the delayed share (delayed / sum of all beta).
+# Returns: (delayed_ci, share_ci, late_ci): 95% percentile intervals (2 floats each) of the delayed part (sum of beta lags 1..p-1), the delayed share (delayed / sum of all beta) and the
+#          lags 5-10 part (sum of beta lags LATE..p-1 = cumulative at lag 10 minus at lag 4).
 # Modifies: nothing.
 # Goal: wild cluster bootstrap by event (unrestricted, Rademacher weight per event on the residuals of the full-sample fit): y* = X beta + w_event * residual, beta re-estimated per draw.
 def wild_bootstrap(X, y, clusters, reps, seed):
@@ -221,18 +236,18 @@ def wild_bootstrap(X, y, clusters, reps, seed):
     scores = np.array([X[clusters == g].T @ resid[clusters == g] for g in np.unique(clusters)])  # one row per event
     weights = np.random.default_rng(seed).choice([-1.0, 1.0], size=(reps, len(scores)))
     draws = beta + (weights @ scores) @ bread  # beta* for every draw
-    delayed, total = draws[:, 1:].sum(1), draws.sum(1)
+    delayed, total, late = draws[:, 1:].sum(1), draws.sum(1), draws[:, LATE:].sum(1)
     share = np.where(np.abs(total) > 1e-12, delayed / np.where(total == 0, 1, total), np.nan)
     with warnings.catch_warnings():
         warnings.simplefilter('ignore')  # an all-NaN share (total always 0) gives NaN bounds
-        return np.percentile(delayed, [2.5, 97.5]), np.nanpercentile(share, [2.5, 97.5])
+        return np.percentile(delayed, [2.5, 97.5]), np.nanpercentile(share, [2.5, 97.5]), np.percentile(late, [2.5, 97.5])
 
 
 # Args: rows, lead_rows (dict) from build_rows (leads = 0 and leads = LAGS); variant (str) name; min_rows (int).
 # Returns: DataFrame, one row per cell, kind (real, placebo) and lag 0..LAGS: variant, group, kind, lag, beta, se, cum_at_lag, cum_se, cum_lo, cum_hi (cumulative response, 95% t interval),
 #          then the same on every lag row of the cell: lag0_effect (beta at lag 0), cum_at_lag10, delayed (sum of beta lags 1..10) with delayed_lo/hi (bootstrap), delayed_share (delayed /
 #          cum_at_lag10)
-#          with its bootstrap interval, lead_sum (sum of the coefficients on match changes 1..LAGS minutes LATER, lag 0 as control) with lead_lo/hi (95% t interval), n_rows, n_events. NaN when a cell
+#          with its bootstrap interval, part_5_10 (sum of beta lags 5..10) with bootstrap lo/hi and part_5_10_share (/ cum_at_lag10), lead_sum (sum of the coefficients on match changes 1..LAGS minutes LATER, lag 0 as control) with lead_lo/hi (95% t interval), n_rows, n_events. NaN when a cell  # noqa: E501
 #          has fewer than min_rows rows.
 # Modifies: nothing.
 # Goal: fit every (group, kind) cell: the lag regression, its bootstrap intervals and the lead check.
@@ -243,8 +258,8 @@ def fit_all(rows, lead_rows, variant, min_rows):
         enough = len(y) >= min_rows
         beta, cov, n_clusters = cluster_ols(X, y, ev) if enough else (np.full(p, np.nan), np.full((p, p), np.nan), len(np.unique(ev)))
         cell = cumulative_response(beta, cov, n_clusters)
-        delayed_ci, share_ci = wild_bootstrap(X, y, ev, CFG['bootstrap_reps'], CFG['bootstrap_seed']) if enough and n_clusters > 1 else (np.full(2, np.nan), np.full(2, np.nan))
-        delayed = beta[1:].sum()
+        delayed_ci, share_ci, late_ci = wild_bootstrap(X, y, ev, CFG['bootstrap_reps'], CFG['bootstrap_seed']) if enough and n_clusters > 1 else (np.full(2, np.nan),) * 3
+        delayed, late = beta[1:].sum(), beta[LATE:].sum()
         LX, Ly, Lev = stack(lead_rows[(kind, group)], LAGS + 1)  # columns: lag 0, then leads 1..LAGS
         lead_beta, lead_cov, lead_g = cluster_ols(LX, Ly, Lev) if len(Ly) >= min_rows else (np.full(p, np.nan), np.full((p, p), np.nan), 0)
         ones = np.r_[0.0, np.ones(LAGS)]
@@ -252,10 +267,180 @@ def fit_all(rows, lead_rows, variant, min_rows):
         crit = stats.t.ppf(0.975, lead_g - 1) if lead_g > 1 else np.nan
         out.append(cell.assign(variant=variant, group=group, kind=kind, lag0_effect=beta[0], cum_at_lag10=beta.sum(), delayed=delayed, delayed_lo=delayed_ci[0], delayed_hi=delayed_ci[1],
                                delayed_share=delayed / beta.sum() if beta.sum() != 0 else np.nan, delayed_share_lo=share_ci[0], delayed_share_hi=share_ci[1],
+                               part_5_10=late, part_5_10_lo=late_ci[0], part_5_10_hi=late_ci[1], part_5_10_share=late / beta.sum() if beta.sum() != 0 else np.nan,
                                lead_sum=lead_sum, lead_lo=lead_sum - crit * lead_se, lead_hi=lead_sum + crit * lead_se, n_rows=len(y), n_events=len(np.unique(ev))))
     cols = ['variant', 'group', 'kind', 'lag', 'beta', 'se', 'cum_at_lag', 'cum_se', 'cum_lo', 'cum_hi', 'lag0_effect', 'cum_at_lag10', 'delayed', 'delayed_lo', 'delayed_hi',
-            'delayed_share', 'delayed_share_lo', 'delayed_share_hi', 'lead_sum', 'lead_lo', 'lead_hi', 'n_rows', 'n_events']
-    return pd.concat(out, ignore_index=True)[cols]
+            'delayed_share', 'delayed_share_lo', 'delayed_share_hi', 'part_5_10', 'part_5_10_lo', 'part_5_10_hi', 'part_5_10_share', 'part_5_10_share_lo', 'part_5_10_share_hi', 'lead_sum', 'lead_lo', 'lead_hi', 'n_rows', 'n_events']  # noqa: E501
+    return pd.concat(out, ignore_index=True).reindex(columns=cols)  # part_5_10_share_lo/hi are filled for simulation rows only
+
+
+# No-delay simulation (the band the observed curve is compared with). Fixed 2026-11-30 from the debugger's check; constants live here because config/default.yaml was not to be edited.
+SIM = dict(noise_sd=0.005, tick=0.01, draws=3, seed=7)  # match-price read noise ($), title-price tick ($), repeated draws, rng seed
+
+
+# Args: slope (float) title price per $1 of true match price; tick (float) title price grid in $ (0 = none); noise_sd (float) sd of the noise added to the match read; rng (Generator).
+# Returns: function with the signature of window_rows. It ignores the real outright book and builds, on the same minute grid, a match read (true match mid + normal noise) and a title
+#          price = slope * true match mid rounded to the tick (the same minute, so NO true delay), then calls window_rows on them (same freshness and two-sidedness rules).
+# Modifies: draws from rng when the returned function is called.
+# Goal: the lag regression on data where any lag can only come from read noise and the tick dead zone.
+def simulated_rows(slope, tick, noise_sd, rng):
+    def rows_fn(b_match, b_out, match_close, out_close, begin, end, fresh, max_age, lags, leads=0):
+        times = begin + 60 * np.arange(-(lags + 1), int(np.ceil((end - begin) / 60)))
+        times = times[times < end]
+        true_mid, _, _ = mf.quote_array(b_match, times, match_close)
+        title = slope * true_mid
+        if tick:
+            title = np.round(title / tick) * tick
+        def book_of(x):  # one record per minute; a price outside (0, 1) or missing is a one-sided (unusable) quote
+            ok = np.isfinite(x) & (x > 0) & (x < 1)
+            return times, np.where(ok, x, 0.0), np.where(ok, x, 1.0)
+        return window_rows(book_of(true_mid + rng.normal(0, noise_sd, len(times))), book_of(title), match_close, out_close, begin, end, fresh, max_age, lags, leads)
+    return rows_fn
+
+
+# Args: slope (float) title price per $1 of true match price; tick (float) title grid in $ (0 = none); noise_sd (float) sd of the noise added to the match read; rng (Generator).
+# Returns: function with the signature of window_rows. Unlike simulated_rows it keeps the REAL outright quote times: the synthetic title (slope * true match mid at that record's time, rounded
+#          to the tick, usable only where the real record is two-sided) changes only at real records and is carried forward over the real gaps, so quote-age and one-sided stretches are real.
+#          The match read is true mid + normal noise on the minute grid. Then window_rows (same freshness and two-sidedness rules). Empty arrays when either book is None.
+# Modifies: draws from rng when the returned function is called.
+#          change_held (bool): False = the synthetic bid and ask are both refreshed at every real record (record-held). True = quote-change variant (sensitivity): each side is refreshed only at a
+#          real record where the REAL side changed (or the real record just became two-sided, or is the first); there it is slope * true match mid -/+ the real half-spread (ask - bid) / 2 of
+#          that record, rounded to the tick; otherwise the previous synthetic value is carried. Two-sidedness of the real record is still required.
+# Goal: the lag regression on data with NO true delay but the real staleness of the title quotes; any lag can only come from stale quotes, read noise and the tick.
+def stale_rows(slope, tick, noise_sd, rng, change_held=False):
+    def rows_fn(b_match, b_out, match_close, out_close, begin, end, fresh, max_age, lags, leads=0):
+        if b_out is None or b_match is None:
+            return np.empty((0, lags + 1 + leads)), np.empty(0)
+        record_ts = b_out[0]
+        true_mid, _, _ = mf.quote_array(b_match, record_ts, match_close)  # true match mid at each real outright record time
+        real_two_sided = (b_out[1] > 0) & (b_out[2] < 1)  # real two-sidedness of each record is kept
+        if change_held:
+            half_spread = (b_out[2] - b_out[1]) / 2
+            fake = []
+            for side, sign in ((b_out[1], -1), (b_out[2], 1)):
+                new_value = slope * true_mid + sign * half_spread
+                if tick:
+                    new_value = np.round(new_value / tick) * tick
+                changed = np.r_[True, side[1:] != side[:-1]] | ~np.r_[True, real_two_sided[:-1]]  # side moved, or record just became two-sided
+                last_update = np.maximum.accumulate(np.where(changed & real_two_sided, np.arange(len(side)), -1))  # index of the latest refresh
+                fake.append(np.where(last_update >= 0, new_value[np.maximum(last_update, 0)], np.nan))
+            fake_bid, fake_ask = fake
+            ok = real_two_sided & np.isfinite(fake_bid) & np.isfinite(fake_ask) & (fake_bid > 0) & (fake_ask < 1) & (fake_bid <= fake_ask)
+            title_book = (record_ts, np.where(ok, fake_bid, 0.0), np.where(ok, fake_ask, 1.0))
+        else:
+            title = slope * true_mid
+            if tick:
+                title = np.round(title / tick) * tick
+            ok = np.isfinite(title) & (title > 0) & (title < 1) & real_two_sided
+            title_book = (record_ts, np.where(ok, title, 0.0), np.where(ok, title, 1.0))
+        times = begin + 60 * np.arange(-(lags + 1), int(np.ceil((end - begin) / 60)))
+        times = times[times < end]
+        true_minute, _, _ = mf.quote_array(b_match, times, match_close)
+        read = true_minute + rng.normal(0, noise_sd, len(times))
+        ok_read = np.isfinite(read) & (read > 0) & (read < 1)
+        return window_rows((times, np.where(ok_read, read, 0.0), np.where(ok_read, read, 1.0)), title_book, match_close, out_close, begin, end, fresh, max_age, lags, leads)
+    return rows_fn
+
+
+# Args: slope (float) as above.
+# Returns: list of (name, maker) where maker(rng) gives a rows function: fresh-quote simulations (floor) and stale-quote simulations (the bar), each with noise + tick.
+# Modifies: nothing.
+# Goal: the simulation kinds run on every event set. The stale no-noise variant keeps the tick (noise sd 0), so it differs from noise + tick only by the read noise.
+def sim_makers(slope):
+    sd, tick = SIM['noise_sd'], SIM['tick']
+    return [('no-delay simulation: noise + tick', lambda rng: simulated_rows(slope, tick, sd, rng)),
+            ('no-delay simulation: noise only', lambda rng: simulated_rows(slope, 0, sd, rng)),
+            ('stale-quote no-delay simulation: noise + tick', lambda rng: stale_rows(slope, tick, sd, rng)),
+            ('stale-quote no-delay simulation: no noise (tick only)', lambda rng: stale_rows(slope, tick, 0.0, rng)),
+            ('quote-change sensitivity: noise + tick', lambda rng: stale_rows(slope, tick, sd, rng, change_held=True))]
+
+
+# Args: inputs (tuple) make_figures.load_elimination_inputs outputs; ev (DataFrame) events to use; starts (Series); cap_s (float); make_rows_fn (callable) rng -> rows function; variant (str) label.
+# Returns: DataFrame in the lag_regression.csv layout (kind 'sim', group 'All rounds', one row per lag): cum_at_lag / delayed / delayed_share / part_5_10 / part_5_10_share = mean over SIM
+#          draws; lead_sum = mean of the lead check (sum of the coefficients on match changes 1..LAGS minutes later, as in the real fit); cum_lo / cum_hi, delayed_lo / _hi, delayed_share_lo / _hi, part_5_10_lo / _hi, part_5_10_share_lo / _hi, lead_lo / _hi = min and max over the draws (the band); n_rows = rows of the last draw;  # noqa: E501
+#          n_events = events in ev.
+# Modifies: nothing.
+# Goal: the no-delay band for the primary variant (all rounds), seeds SIM seed + draw number.
+def simulate_no_delay(inputs, ev, starts, cap_s, make_rows_fn, variant):
+    cums, lead_sums, n_rows = [], [], 0
+    for d in range(SIM['draws']):
+        rows, _ = build_rows(ev, inputs, starts, cap_s, True, CFG['fresh_max_age_min'], rows_fn=make_rows_fn(np.random.default_rng(SIM['seed'] + d)))
+        lead_rows, _ = build_rows(ev, inputs, starts, cap_s, True, CFG['fresh_max_age_min'], leads=LAGS, rows_fn=make_rows_fn(np.random.default_rng(SIM['seed'] + d)))  # same seed: same simulated data
+        LX, Ly, Lev = stack(lead_rows[('real', 'All rounds')], LAGS + 1)
+        lead_sums.append(cluster_ols(LX, Ly, Lev)[0][1:].sum())  # sum of the coefficients on match changes 1..LAGS minutes later (lag 0 is the control)
+        X, y, clusters = stack(rows[('real', 'All rounds')], LAGS + 1)
+        beta, _, _ = cluster_ols(X, y, clusters)
+        cums.append(np.cumsum(beta))
+        n_rows = len(y)
+    cums = np.array(cums)
+    total, delayed, late = cums[:, -1], cums[:, -1] - cums[:, 0], cums[:, -1] - cums[:, LATE - 1]  # late = lag-10 cumulative minus lag-4 cumulative = lags 5-10
+    share, late_share = delayed / total, late / total
+    return pd.DataFrame({'variant': variant, 'group': 'All rounds', 'kind': 'sim', 'lag': np.arange(LAGS + 1), 'cum_at_lag': cums.mean(0), 'cum_lo': cums.min(0), 'cum_hi': cums.max(0),
+                         'cum_at_lag10': total.mean(), 'delayed': delayed.mean(), 'delayed_lo': delayed.min(), 'delayed_hi': delayed.max(),
+                         'delayed_share': share.mean(), 'delayed_share_lo': share.min(), 'delayed_share_hi': share.max(),
+                         'part_5_10': late.mean(), 'part_5_10_lo': late.min(), 'part_5_10_hi': late.max(),
+                         'part_5_10_share': late_share.mean(), 'part_5_10_share_lo': late_share.min(), 'part_5_10_share_hi': late_share.max(),
+                         'lead_sum': np.mean(lead_sums), 'lead_lo': np.min(lead_sums), 'lead_hi': np.max(lead_sums), 'n_rows': n_rows, 'n_events': len(ev)})
+
+
+# Held-out draw (fixed by the quant researcher 2026-11-30 before any held-out number): 10 whole events, 5 men + 5 women, stratified by tour x level.
+HOLDOUT = dict(per_tour=5, seed=20261130)
+GRAND_SLAMS = {'KXFOWOMENSINGLES-25', 'KXFOMENSINGLES-25', 'KXWWOMENSINGLES-25', 'KXWMENSINGLES-25', 'KXUSOWOMENSINGLES-25', 'KXUSOMENSINGLES-25', 'KXAOWOMEN-26', 'KXAOMEN-26',
+               'KXFOWOMEN-26', 'KXFOMEN-26', 'KXWTA-26WIM', 'KXATP-26WIM', 'KXWTA-26USO', 'KXATP-26USO'}
+LIMITATION = ('The 10 held-out events are a subset of the 29 used to set the method, and the bars (the 0.047 cutoff, the 25% level) came from data that includes them; the held-out versus '
+              'remaining-19 comparison (delayed part 0.092 vs 0.094; lags 5-10 part 0.024 vs 0.021) shows the effect is not carried by a few events, not replication on unseen data. '
+              'It says nothing about the fresh rule, 6-hour window, 0-10 lags or the lags 5-10 criterion, all chosen on all 29.')
+
+
+# Args: sizes (list of int) stratum sizes within one tour; total (int) events to draw from the tour.
+# Returns: list of int, draws per stratum: floor of the proportional share, leftover draws to the largest fractional remainders (ties to the earlier stratum), never above the stratum size.
+# Modifies: nothing.
+# Goal: proportional allocation of the held-out draw.
+def allocate(sizes, total):
+    exact = [total * n / sum(sizes) for n in sizes] if sum(sizes) else [0.0] * len(sizes)
+    counts = [min(int(e), n) for e, n in zip(exact, sizes)]
+    for i in sorted(range(len(sizes)), key=lambda i: (-(exact[i] - int(exact[i])), i)):
+        if sum(counts) < total and counts[i] < sizes[i]:
+            counts[i] += 1
+    return counts
+
+
+# Args: ev (DataFrame) events (event, tourney_id) of the primary sample; per_tour (int); seed (int).
+# Returns: (tickers, strata): tickers = sorted list of the drawn event tickers; strata = DataFrame (tour, level, events, drawn).
+# Modifies: nothing.
+# Goal: the held-out set: per tour, draws split over Grand Slam / other in proportion to their sizes; tickers sorted inside each stratum, one default_rng(seed) used in the order
+#       ATP Grand Slam, ATP other, WTA Grand Slam, WTA other.
+def draw_holdout(ev, per_tour=HOLDOUT['per_tour'], seed=HOLDOUT['seed']):
+    rng = np.random.default_rng(seed)
+    tour = ev.tourney_id.str.split('-').str[1]
+    chosen, rows = [], []
+    for name in ('ATP', 'WTA'):
+        pools = [sorted(ev.event[(tour == name) & (ev.event.isin(GRAND_SLAMS) == slam)]) for slam in (True, False)]
+        for level, pool, k in zip(('Grand Slam', 'other'), pools, allocate([len(p) for p in pools], per_tour)):
+            chosen += [pool[i] for i in rng.choice(len(pool), size=k, replace=False)] if k else []
+            rows.append((name, level, len(pool), k))
+    return sorted(chosen), pd.DataFrame(rows, columns=['tour', 'level', 'events', 'drawn'])
+
+
+# Args: rows (dict) from build_rows; keep (set) event labels; groups (iterable) round groups to keep.
+# Returns: dict like rows with only the chunks of events in keep and only the groups in groups (other cells empty lists).
+# Modifies: nothing.
+# Goal: the same rows restricted to a subset of events (held-out, or the rest) for fit_all.
+def subset_rows(rows, keep, groups=('All rounds',)):
+    return {(k, g): ([c for c in chunks if len(c[2]) and c[2][0] in keep] if g in groups else []) for (k, g), chunks in rows.items()}
+
+
+# Args: tickers (list of str); strata (DataFrame) from draw_holdout; excluded (iterable of str) loaded events with no primary rows.
+# Returns: list of markdown lines: the held-out section (tickers, draw rule, mix, limitation).
+# Modifies: nothing.
+# Goal: the held-out tickers as written to the manifest before any held-out fit.
+def holdout_lines(tickers, strata, excluded=()):
+    return ['## Held-out events (drawn once; written before any held-out fit)', '',
+            f'Rule: {HOLDOUT["per_tour"]} men + {HOLDOUT["per_tour"]} women whole events from the primary sample, stratified tour x level (Grand Slam / other), allocation proportional within tour, '
+            f'tickers sorted within stratum, numpy.random.default_rng({HOLDOUT["seed"]}). No redraw.', '',
+            'Tickers: ' + ', '.join(f'`{t}`' for t in tickers), '',
+            *(['Loaded events with no primary rows, so outside the draw: ' + ', '.join(f'`{t}`' for t in excluded), ''] if excluded else []),
+            '| tour | level | events in sample | drawn |', '|---|---|---|---|'] + [f'| {r.tour} | {r.level} | {r.events} | {r.drawn} |' for r in strata.itertuples()] + ['', f'Limitation: {LIMITATION}', '']  # noqa: E501
 
 
 CAVEAT = ('The fake-time comparison does not control the structural slope (the title price depends on the match price by construction); lags 1-3 min'
@@ -293,10 +478,35 @@ def figure(table):
     plt.close(fig)
 
 
-# Args: results (list of (variant, counts, table)).
+# Args: held (Series) the held-out fit row (lag 0, real); sims (list of DataFrame) simulation rows, any event set.
+# Returns: list of str, markdown lines: the four held-out criteria (the answered held-out rule), each number next to its bar, pass or fail.
+# Modifies: nothing.
+# Goal: apply the pass rule literally. Bars = maximum over draws of the stale-quote no-delay simulation on the held-out events (both stale variants, the larger).
+def verdict_lines(held, sims):
+    stale = pd.concat([s.iloc[:1] for s in sims if s.variant.iloc[0].startswith('stale') and 'held-out' in s.variant.iloc[0]])
+    bar_part, bar_share = stale.part_5_10_hi.max(), stale.delayed_share_hi.max()
+    checks = [('1. lags 5-10 part, lower bound > simulation max', held.part_5_10_lo, bar_part, held.part_5_10_lo > bar_part, '.4f'),
+              ('2. delayed share (lags 1-10), lower bound > simulation max', held.delayed_share_lo, bar_share, held.delayed_share_lo > bar_share, '.3f'),
+              ('3. delayed part, lower bound > 0', held.delayed_lo, 0.0, held.delayed_lo > 0, '.4f'),
+              ('4. delayed part, point estimate >= 0.047', held.delayed, 0.047, held.delayed >= 0.047, '.4f')]
+    lines = ['## Held-out verdict (pass rule from NOTES.md applied literally; bar from the 10 held-out events)', '', '| criterion | number | bar | result |', '|---|---|---|---|']
+    lines += [f"| {name} | {format(value, fmt)} | {format(bar, fmt)} | {'pass' if ok else 'fail'} |" for name, value, bar, ok, fmt in checks]
+    lines += ['', 'Overall: ' + ('all four pass' if all(c[3] for c in checks) else 'did not replicate on held-out events'), '']
+    change = [s.iloc[0] for s in sims if s.variant.iloc[0].startswith('quote-change') and 'held-out' in s.variant.iloc[0]]
+    if change:  # sensitivity bar (not used for the verdict above): numbers and pass / fail per criterion only
+        c_part, c_share = max(r.part_5_10_hi for r in change), max(r.delayed_share_hi for r in change)
+        lines += ['Sensitivity: the same held-out numbers against the quote-change simulation bar (max over draws; not the bar used above).', '', '| criterion | number | quote-change bar | result |', '|---|---|---|---|',  # noqa: E501
+                  f"| 1. lags 5-10 part, lower bound | {held.part_5_10_lo:.4f} | {c_part:.4f} | {'pass' if held.part_5_10_lo > c_part else 'fail'} |",
+                  f"| 2. delayed share, lower bound | {held.delayed_share_lo:.3f} | {c_share:.3f} | {'pass' if held.delayed_share_lo > c_share else 'fail'} |",
+                  f"| 3. delayed part, lower bound > 0 | {held.delayed_lo:.4f} | 0.0000 | {'pass' if held.delayed_lo > 0 else 'fail'} |",
+                  f"| 4. delayed part, point estimate >= 0.047 | {held.delayed:.4f} | 0.0470 | {'pass' if held.delayed >= 0.047 else 'fail'} |", '']
+    return lines
+
+
+# Args: results (list of (variant, counts, table)); sims (list of DataFrame) simulation rows for every event set; holdout (dict) tickers, strata, fits (list of fit_all tables).
 # Returns: None. Modifies: writes reports/lag_regression_manifest.md.
 # Goal: what data each variant used and what was dropped, the delayed-part and lead-check numbers, and the interpretation limits.
-def write_manifest(results):
+def write_manifest(results, sims, holdout):
     lines = ['# Lag regression manifest', '', 'Data: data/processed/kalshi 1-minute candles (match and outright), draws, milestones (scheduled'
      ' start). Clean-settled main-draw matches before the final; players with an outright market.',
              f'Lags 0-{LAGS} min, no intercept, event-clustered. Fresh = two-sided and under {CFG["fresh_max_age_min"]} min old at both ends of each change.',
@@ -321,7 +531,43 @@ def write_manifest(results):
         for r in table[(table.lag == 0) & (table.kind == 'real')].itertuples():
             lines.append(f'| {name} | {r.group} | {r.lag0_effect:.3f} | {r.cum_at_lag10:.3f} | {r.delayed:.3f} [{r.delayed_lo:.3f}, {r.delayed_hi:.3f}] | '
                          f'{100 * r.delayed_share:.0f}% [{100 * r.delayed_share_lo:.0f}, {100 * r.delayed_share_hi:.0f}] | {r.lead_sum:.3f} [{r.lead_lo:.3f}, {r.lead_hi:.3f}] |')
+    slope = results[0][2].query("group == 'All rounds' and kind == 'real'").cum_at_lag10.iloc[0]
+    lines += ['', '## No-delay simulation (primary sample, all rounds)', '',
+              f'Real match books (primary windows). Fresh-quote simulation (the floor): the synthetic title is quoted two-sided and fresh every minute, so it has more rows than the real sample; '
+              f'title price = {slope:.3f} x the true match mid in the same minute (the real total response), so no true delay. Stale-quote simulation: the title exists only at the real outright '
+              f'quote times (and only where the real record is two-sided), equals {slope:.3f} x the true match mid at that time, and is carried forward over the real gaps, so the real staleness is kept. '  # noqa: E501
+              f'Match read = true mid + normal noise sd ${SIM["noise_sd"]} (no-noise variant: sd 0, tick kept); title rounded to a ${SIM["tick"]} tick (dead zone) or not (fresh noise only). '
+              f'{SIM["draws"]} draws, seeds {SIM["seed"]}+ (same seeds in every simulation). Value = mean over draws, band = min to max. Title prices outside (0, 1) after rounding count as one-sided and '  # noqa: E501
+              'drop. The slope is the all-event response for every set, including the held-out one. Lags 5-10 part = cumulative at lag 10 minus at lag 4. Written to the csv as kind `sim`.', '',
+              '| simulation | events | delayed (lags 1-10) | delayed share [min, max over draws] | lags 5-10 part [min, max] | lags 5-10 share [min, max] | lead sum [min, max] | cumulative at lag 10 | real rows |', '|---|---|---|---|---|---|---|---|---|']  # noqa: E501
+    for sim in sims:
+        r = sim.iloc[0]
+        lines.append(f'| {r.variant} | {int(r.n_events)} | {r.delayed:.4f} | {100 * r.delayed_share:.1f}% [{100 * r.delayed_share_lo:.1f}, {100 * r.delayed_share_hi:.1f}] | '
+                     f'{r.part_5_10:.4f} [{r.part_5_10_lo:.4f}, {r.part_5_10_hi:.4f}] | {100 * r.part_5_10_share:.1f}% [{100 * r.part_5_10_share_lo:.1f}, {100 * r.part_5_10_share_hi:.1f}] | '
+                     f'{r.lead_sum:.3f} [{r.lead_lo:.3f}, {r.lead_hi:.3f}] | {r.cum_at_lag10:.3f} | {int(r.n_rows):,} |')
+    lines += ['', 'Placebo note: the placebo rows come from 25 events only (10,034 rows vs 88,359 real), so the placebo delayed part is not stable across subsets (0.014 all events, 0.003 held-out, -0.034 remaining 19; the debugger verified no bug).',  # noqa: E501
+              ''] + holdout_lines(holdout['tickers'], holdout['strata'], holdout.get('excluded', ()))
+    lines += ['### Held-out fit and the other events (same estimator, All rounds, live matches; numbers only)', '',
+              f'Estimator: primary variant, lags 0-{LAGS}, fresh rule, {CFG["live_max_hours"]}-hour window, wild cluster bootstrap by event ({CFG["bootstrap_reps"]} draws, seed {CFG["bootstrap_seed"]}), fitted on the rows of the listed events only.', '',  # noqa: E501
+              '| events | n events | rows | delayed (lags 1-10) [95% bootstrap] | delayed share [95% bootstrap] | lags 5-10 part [95% bootstrap] | lags 5-10 share | lead sum [95%] | placebo delayed |', '|---|---|---|---|---|---|---|---|---|']  # noqa: E501
+    for table in holdout['fits']:
+        r = table[(table.lag == 0) & (table.kind == 'real')].iloc[0]
+        placebo = table[(table.lag == 0) & (table.kind == 'placebo')].iloc[0].delayed
+        lines.append(f'| {r.variant} | {int(r.n_events)} | {int(r.n_rows):,} | {r.delayed:.3f} [{r.delayed_lo:.3f}, {r.delayed_hi:.3f}] | {100 * r.delayed_share:.0f}% [{100 * r.delayed_share_lo:.0f}, {100 * r.delayed_share_hi:.0f}] | '  # noqa: E501
+                     f'{r.part_5_10:.4f} [{r.part_5_10_lo:.4f}, {r.part_5_10_hi:.4f}] | {100 * r.part_5_10_share:.1f}% | {r.lead_sum:.3f} [{r.lead_lo:.3f}, {r.lead_hi:.3f}] | {placebo:.3f} |')
+    held = holdout['fits'][1].query("lag == 0 and kind == 'real'").iloc[0]
+    lines += [''] + verdict_lines(held, sims)
     MANIFEST.write_text('\n'.join(lines) + '\n')
+
+
+# Args: ev (DataFrame) events; rows (dict) primary-variant rows from build_rows.
+# Returns: (used, tickers, strata): events with real rows (the primary sample), the held-out tickers, the strata table. No regression is fitted.
+# Modifies: nothing.
+# Goal: the held-out draw before any fit.
+def holdout_draw(ev, rows):
+    used = set(np.concatenate([c[2] for c in rows[('real', 'All rounds')]]))
+    tickers, strata = draw_holdout(ev[ev.event.isin(used)])
+    return used, tickers, strata
 
 
 def main():
@@ -330,18 +576,37 @@ def main():
     ms = pd.read_csv('data/processed/kalshi/kalshi_milestones.csv.gz', usecols=['event_ticker', 'start_date']).dropna().drop_duplicates('event_ticker')
     starts = (pd.to_datetime(ms.start_date, utc=True) - pd.Timestamp('1970', tz='UTC')).dt.total_seconds().set_axis(ms.event_ticker)  # match_id equals the milestone's event ticker
     trades_in = trade_books(pd.read_csv('data/processed/kalshi/kalshi_trades_outright.csv.gz', usecols=['ticker', 'ts', 'price']))
-    results = []
+    results, primary_rows = [], None
     for v in CFG['variants']:
         cap_s, fresh = 3600 * v.get('live_max_hours', CFG['live_max_hours']), v.get('fresh', True)
         use = (trades_in, *inputs[1:]) if v.get('trades_only') else inputs
+        opp = v.get('opponent_reading', False)
+        if opp:
+            use = (use[0], flipped_books(use[1]), *use[2:])
         fn = event_rows if v.get('changes_only') or v.get('trades_only') else window_rows
-        rows, counts = build_rows(ev, use, starts, cap_s, fresh, CFG['fresh_max_age_min'], rows_fn=fn)
-        lead_rows, _ = build_rows(ev, use, starts, cap_s, fresh, CFG['fresh_max_age_min'], leads=LAGS, rows_fn=fn)
+        rows, counts = build_rows(ev, use, starts, cap_s, fresh, CFG['fresh_max_age_min'], rows_fn=fn, opponent_reading=opp)
+        lead_rows, _ = build_rows(ev, use, starts, cap_s, fresh, CFG['fresh_max_age_min'], leads=LAGS, rows_fn=fn, opponent_reading=opp)
         results.append((v['name'], counts, fit_all(rows, lead_rows, v['name'], CFG['min_rows'])))
+        primary_rows = primary_rows or (rows, lead_rows)
         print(v['name'], counts, flush=True)
-    pd.concat([r[2] for r in results], ignore_index=True).to_csv(CSV_OUT, index=False)
+    primary = results[0][2]
+    # held-out draw: tickers first (no fit yet), then the estimator on the held-out events and on the rest
+    rows, lead_rows = primary_rows
+    used, tickers, strata = holdout_draw(ev, rows)
+    print('held-out tickers', tickers, flush=True)
+    rest = used - set(tickers)
+    fits = [primary.query("group == 'All rounds'").assign(variant='primary: all events')]
+    for name, keep in ((f'held-out {len(tickers)} events', set(tickers)), (f'remaining {len(rest)} events', rest)):
+        fits.append(fit_all(subset_rows(rows, keep), subset_rows(lead_rows, keep), name, CFG['min_rows']))
+    slope = primary.query("group == 'All rounds' and kind == 'real'").cum_at_lag10.iloc[0]  # the real total response, so the band sits on the observed scale
+    cap_s, ev_held = 3600 * CFG['live_max_hours'], ev[ev.event.isin(tickers)]
+    sims = [simulate_no_delay(inputs, ev[ev.event.isin(used)], starts, cap_s, maker, name) for name, maker in sim_makers(slope)]
+    sims += [simulate_no_delay(inputs, ev_held, starts, cap_s, maker, name + ' [held-out events]') for name, maker in sim_makers(slope)]
+    for sim in sims:
+        print(sim.variant.iloc[0], sim.delayed_share.iloc[0], sim.part_5_10.iloc[0], flush=True)
+    pd.concat([r[2] for r in results] + fits[1:] + sims, ignore_index=True).to_csv(CSV_OUT, index=False)
     figure(results[0][2])
-    write_manifest(results)
+    write_manifest(results, sims, dict(tickers=tickers, strata=strata, fits=fits, excluded=sorted(set(ev.event) - used)))
 
 
 if __name__ == '__main__':

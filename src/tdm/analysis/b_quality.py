@@ -1,6 +1,6 @@
-"""B7b: outright-only data quality checks (spec 6.11 items 1, 4, 5) per event, from the processed tables of B6, under the answered rules for tight quotes.
+"""Outright-only data quality checks (spec 6.11 items 1, 4, 5) per event, from the processed Kalshi tables, under the answered rules for tight quotes.
 - Sum of prices, hourly from first open to last close, using only tight quotes (bid-ask gap below a limit). Bid side: sum of tight bids <= 1, valid at any time. Ask side: sum of tight asks >= 1,
-  valid only when every player still in (n_remaining of the B8 eligibility table) is tight-quoted; otherwise the time point is skipped. Only quotes of players still in count for the ask
+  valid only when every player still in (n_remaining of the eligibility table) is tight-quoted; otherwise the time point is skipped. Only quotes of players still in count for the ask
   side (a tight quote of an eliminated or non-draw player must not stand in for a missing one). Gap limits 0.01-0.15 give the sensitivity table.
 - Candle end_ts strictly increasing within each ticker (item 5). Settled-No markets: last tight quote at or before close has midpoint <= ELIM_MAX_MID; none = unscored (item 4, outright part).
 - Quote age = minutes since the quote's candle, same definition as b_eligibility (age 0 = candle in the current minute); fresh = age <= limit. Any age is the main result, fresh the second.
@@ -216,11 +216,11 @@ def write_report(tourney_id, r, path):
     path.write_text('\n'.join(lines) + '\n')
 
 
-# Args: ev (DataFrame) one event's outright markets (player_id); tourney_id (str); match_markets (DataFrame) all match markets; n_remaining (Series) B8 n_remaining indexed by t;
-#       overrides (dict) config match_overrides (cancelled, left_at_close), the same as B8 uses.
+# Args: ev (DataFrame) one event's outright markets (player_id); tourney_id (str); match_markets (DataFrame) all match markets; n_remaining (Series) eligibility-table n_remaining indexed by t;
+#       overrides (dict) config match_overrides (cancelled, left_at_close), the same as the eligibility step uses.
 # Returns: callable grid -> (n_remaining array, bool array grid x markets of players still in); a market whose player is not in the main draw is never still in.
 # Modifies: nothing.
-# Goal: who is still in at each time (same elimination times as B8) for the ask-side skip rule.
+# Goal: who is still in at each time (same elimination times as the eligibility step) for the ask-side skip rule.
 def remaining_at_factory(ev, tourney_id, match_markets, n_remaining, overrides):
     draw = json.loads((Path('data/processed/draws') / f'{tourney_id}.json').read_text())['slots']
     draw_ids = {s['player_id'] for s in draw if not s['bye'] and s['player_id'] is not None}
@@ -235,7 +235,7 @@ def remaining_at_factory(ev, tourney_id, match_markets, n_remaining, overrides):
 # Args: out_dir (Path) processed tables folder.
 # Returns: dict[str, dict], check_event result per tourney_id.
 # Modifies: writes reports/quality/<tourney_id>_outright.md, summary_outright.csv, data_visualization/sum_check/sum_check_by_gap.csv and sum_check_by_quote_age.csv.
-# Goal: run B7b on every outright event.
+# Goal: run the outright quality checks on every outright event.
 def run(out_dir=kt.OUT):
     markets = pd.DataFrame(kt.read_table('kalshi_markets', out_dir))
     markets = markets[markets.market_type == 'outright'].astype({'open_ts': int, 'close_ts': int, 'settle_ts': int})

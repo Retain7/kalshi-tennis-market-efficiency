@@ -9,3 +9,32 @@ __pycache__/
 
 data/processed/kalshi/*.csv.gz
 data/processed/eligibility/*.csv.gz
+resume.md
+.mypy_cache/
+*.egg-info/
+data/raw/kalshi/trades_challenger/
+data/raw/kalshi/trades_wta/
+
+# local-only: internal notes, agent setup, exploratory outputs and data
+.claude/
+CLAUDE.md
+DECISIONS.md
+STATUS.md
+RESEARCH_LOG.md
+claude_actions.md
+research_questions.md
+docs/archive/
+docs/PROJECT_SPEC_original.md
+docs/quant_project_ideas.md
+data/**
+!data/README.md
+!data/clean/
+!data/clean/README.md
+reports/*
+!reports/README.md
+!reports/tape_study_*
+data_visualization/*
+!data_visualization/make_figures.py
+!data_visualization/make_tape_figures.py
+!data_visualization/VISUALIZATIONS.md
+!data_visualization/tape_study/

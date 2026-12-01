@@ -1,4 +1,4 @@
-"""Tests for B0 (match-list extension), B2 (tdm.entities.players) and B1/B3 helpers (tdm.analysis.b_events)."""
+"""Tests for match-list extension, entity resolution (tdm.entities.players) and event-list and match-link helpers (tdm.analysis.b_events)."""
 import json
 
 import pandas as pd

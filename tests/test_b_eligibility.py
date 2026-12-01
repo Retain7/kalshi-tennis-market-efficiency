@@ -1,4 +1,4 @@
-"""Tests for src/tdm/analysis/b_eligibility.py (B8): round parsing, elimination and lock times, carry-forward quotes, eligibility flags, episodes. No network."""
+"""Tests for src/tdm/analysis/b_eligibility.py: round parsing, elimination and lock times, carry-forward quotes, eligibility flags, episodes. No network."""
 import numpy as np
 import pandas as pd
 

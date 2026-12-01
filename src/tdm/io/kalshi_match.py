@@ -1,4 +1,4 @@
-"""B5: 1-minute candles and trades for the match markets linked to the in-scope events (main draw only, qualifying already removed).
+"""1-minute candles and trades for the match markets linked to the in-scope events (main draw only, qualifying already removed).
 - ATP match candles and trades already on disk (data/raw/kalshi/, 1-minute, saved earlier) are reused, never redownloaded.
 - Missing markets (WTA, ATP after the earlier pull) are fetched with kalshi_minute (same chunking, routing, retries) into data/raw/kalshi_tdm/,
   one request per second, one worker (pacing set in run).
@@ -40,7 +40,7 @@ PACE_SECONDS = 1.0  # one request per second during downloads (set on the client
 # 'professional tennis tournament' are outright markets (2026 French Open winner) and are left out.
 def match_market_lists(root=OLD):
     files = [('ATP', 'hist', root / 'markets_KXATPMATCH_historical.json'), ('ATP', 'live', root / 'markets_KXATPMATCH_live.json')]
-    files += [('ATP', 'live', p) for p in sorted(root.glob('markets_KXATPMATCH_since_*.json'))]  # B0 extension (opened after the historical cutoff)
+    files += [('ATP', 'live', p) for p in sorted(root.glob('markets_KXATPMATCH_since_*.json'))]  # list extension (opened after the historical cutoff)
     out = {}
     for tour, tier, path in files:
         for m in json.loads(path.read_text()):
@@ -60,7 +60,7 @@ def match_market_lists(root=OLD):
 # Args: nothing.
 # Returns: DataFrame, one row per main-draw match market of an in-scope event: ticker, event (outright), tour.
 # Modifies: nothing.
-# Goal: the B5 download list, from the same main-draw rule as B3.
+# Goal: the match download list, from the same main-draw rule as the match-link step.
 def target_tickers():
     events, link, mt = be.in_scope_events(), pd.read_csv(REPORTS / 'match_link.csv'), ac.match_table()
     parts = [main_part.assign(outright=e.event) for e in events.itertuples()
@@ -110,7 +110,7 @@ def fetch_missing(market):
 # Args: targets (DataFrame) from target_tickers; lists (dict) from match_market_lists; gaps (DataFrame) columns ticker, kind, reason.
 # Returns: DataFrame, one row per target market with times, result, saved files and gap reason (market missing from the lists is a gap too).
 # Modifies: nothing.
-# Goal: per-market table that B8 reads for match close and settlement times.
+# Goal: per-market table that the eligibility step reads for match close and settlement times.
 def market_table(targets, lists, gaps):
     rows = []
     for t in targets.itertuples():
@@ -138,7 +138,7 @@ def event_coverage(table, main_link):
 # Args: tour (str or None) 'ATP' or 'WTA' to download that tour's missing markets, None to only rebuild the reports.
 # Returns: nothing.
 # Modifies: writes candle/trade files (kalshi_minute folders), reports/b5_gaps_<tour>.csv, reports/b5_match_markets.csv, reports/b5_event_coverage.csv.
-# Goal: B5 for one tour per run; the reports always cover both tours from what is on disk.
+# Goal: match download for one tour per run; the reports always cover both tours from what is on disk.
 def run(tour=None):
     targets, lists = target_tickers(), match_market_lists()
     if tour:

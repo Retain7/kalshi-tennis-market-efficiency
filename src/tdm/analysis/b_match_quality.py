@@ -1,4 +1,4 @@
-"""B7 items 2 and 3 (spec 6.11) on the match tables of B6. Distributions are reported; no pass/fail thresholds.
+"""Match data quality items 2 and 3 (spec 6.11) on the processed match tables. Distributions are reported; no pass/fail thresholds.
 - Item 2, match overround: for each match with two markets, the sum of the two players' mids (bid+ask)/2 on a 1-minute grid, as-of the last candle (spec 6.9).
 - Item 3, coverage: per in-scope event, draw matches with a market, split by result (decided = yes/no, void = scalar), against the draw's possible matches.
 - Writes reports/quality/match_overround.csv (per match), match_overround.md (pooled quantiles per tour), match_coverage.csv (per event).
@@ -92,7 +92,7 @@ def overround_text(per_match, tour_of):
 # Args: out_dir (Path) processed tables folder.
 # Returns: tuple (per-match overround DataFrame, coverage DataFrame).
 # Modifies: writes the three files named at the top (reports/quality/).
-# Goal: run B7 items 2 and 3.
+# Goal: run match quality items 2 and 3.
 def run(out_dir=kt.OUT):
     markets = pd.DataFrame(kt.read_table('kalshi_markets', out_dir))
     markets = markets[markets.market_type == 'match'].astype({'close_ts': int})

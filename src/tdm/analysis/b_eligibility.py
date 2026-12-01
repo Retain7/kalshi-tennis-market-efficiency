@@ -1,12 +1,12 @@
-"""B8: eligibility table (one row per event and minute) and gross violation episodes for the sum-of-asks and sum-of-No-prices rules (C1, C2 of PROJECT_SPEC).
+"""Eligibility table (one row per event and minute) and gross violation episodes for the sum-of-asks and sum-of-No-prices rules (see PROJECT_SPEC).
 - Remaining players = draw minus players eliminated at the Kalshi settlement time of the match they lost (clean Yes/No settlements only). A middle-value settlement removes only the player
-  who left, at the first Wikipedia walkover mark (D16; both play later = nobody). Locked = Kalshi milestone scheduled start of the player's first main-draw match has passed (D20).
+  who left, at the first Wikipedia walkover mark (both play later = nobody). Locked = Kalshi milestone scheduled start of the player's first main-draw match has passed (scheduled start rule).
 - Buy-Yes eligible: every remaining player is listed (open <= t < close, quoted) and locked. Buy-No eligible: at least 2 remaining listed players have a bid.
 - Violation episode = run of consecutive violating minutes, counted per event and per round (round at the first minute). Counts only; no p-values, no fees, no model.
-- B9: for the 6 events with a manual draw release time, the same counts with every player locked at that time (reports/b9_release_counts.csv).
+- For the 6 events with a manual draw release time, the same counts with every player locked at that time (reports/b9_release_counts.csv).
 - Freshness: each quote's age = minutes since its last candle row. An episode is 'fresh' at limit L when every quote used in every minute of it is at most L minutes old (main count L = 5);
   'any' counts all episodes.
-- D22 quoted definitions side by side: 'listed' (any snapshot), 'two-sided' (bid > 0 and ask < $1) and 'fresh two-sided' (two-sided and changed within FRESH_MAIN_MIN minutes). D23 overrides
+- Quoted definitions side by side: 'listed' (any snapshot), 'two-sided' (bid > 0 and ask < $1) and 'fresh two-sided' (two-sided and changed within FRESH_MAIN_MIN minutes). Manual overrides
   (config match_overrides): a cancelled match is dropped; a named player who left a match with no Wikipedia mark is removed at that match's close.
 - Events with too few match markets (no elimination times) get listing counts only. Run from the project root: PYTHONPATH=src python3 -m tdm.analysis.b_eligibility.
 """
@@ -87,8 +87,8 @@ def fold_name(name):
 # Args: walkover_csv (Path) wikipedia_walkover_times.csv; overrides (dict) config match_overrides (left_at_close: match_id -> player_name).
 # Returns: dict[str, (str, float | None)], match_id -> (player who left, removal time in epoch seconds; None = the match's Kalshi close).
 # Modifies: nothing.
-# Goal: D16 removal rule. Status 'found': the leaver (other_player, the one without the w/o mark) is removed at the first Wikipedia revision marking the walkover. 'both play later': nobody
-#       left. D23 overrides (matches with no mark) are removed at the match close. The next-round-market fallback (D16) is not needed: every leaver has a mark or an override.
+# Goal: walkover removal rule. Status 'found': the leaver (other_player, the one without the w/o mark) is removed at the first Wikipedia revision marking the walkover. 'both play later': nobody
+#       left. Manual overrides (matches with no mark) are removed at the match close. The next-round-market fallback is not needed: every leaver has a mark or an override.
 def load_left_at(walkover_csv, overrides):
     found = pd.read_csv(walkover_csv).query("status == 'found'")
     stamps = epoch_seconds(found.first_revision_utc)
@@ -102,7 +102,7 @@ def load_left_at(walkover_csv, overrides):
 #          (the match close if no start is known, and never later than the close), elim_ts = settle_ts of the match they lost (settle_value 0 against 10000; any middle-value settlement
 #          eliminates nobody).
 # Modifies: nothing.
-# Goal: elimination and slot-lock times from match markets (lock = D20, scheduled start). Matches with a player outside the draw (qualifying) or an unknown id are dropped. Cancelled
+# Goal: elimination and slot-lock times from match markets (lock = scheduled start). Matches with a player outside the draw (qualifying) or an unknown id are dropped. Cancelled
 #       matches are dropped (no lock, no result). A leaver named in left_at (name compared without accents) is eliminated at the given time, or at close_ts when the time is None; the
 #       player stays unremoved if the name is not in that match.
 def match_facts(match_markets, draw_ids, cancelled=(), left_at=None, start_ts=None):
@@ -218,11 +218,11 @@ def episodes(flag, grid, rounds, age):
 
 
 # Args: event (str), tourney_id (str); outright (DataFrame) all outright markets; candles (dict[str, DataFrame]) outright candles per ticker; match_markets (DataFrame) all match markets;
-#       overrides (dict) config match_overrides with key cancelled (list[str]); left_at, start_ts as in match_facts; release_ts (float | None) B9: every player locks at this
+#       overrides (dict) config match_overrides with key cancelled (list[str]); left_at, start_ts as in match_facts; release_ts (float | None): every player locks at this
 #       time instead of their own match start.
 # Returns: (DataFrame, dict, DataFrame): the minute table, event facts (counts for the report), the episodes (kind yes / no).
 # Modifies: nothing.
-# Goal: B8 for one event. Status 'no elimination times' (listing counts only, flags empty) when main-draw match markets cover less than MIN_MATCH_COVERAGE of the draw's matches.
+# Goal: eligibility for one event. Status 'no elimination times' (listing counts only, flags empty) when main-draw match markets cover less than MIN_MATCH_COVERAGE of the draw's matches.
 def build_event(event, tourney_id, outright, candles, match_markets, overrides=None, left_at=None, start_ts=None, release_ts=None):
     overrides = overrides or {}
     slots = json.loads((DRAWS / f'{tourney_id}.json').read_text())['slots']
@@ -306,7 +306,7 @@ def freshness_table(table, eps, limits=FRESH_LIMITS):
 # Args: table (DataFrame) concatenated minute tables of status ok with the n_remaining_* and buy_yes_eligible* columns.
 # Returns: DataFrame, one row per round: minutes, remaining-player-minutes quoted under each definition (listed, two-sided, fresh two-sided) and buy-Yes eligible minutes under each.
 # Modifies: nothing.
-# Goal: D22, how much the quoted definition changes the counts.
+# Goal: how much the quoted definition changes the counts.
 def quoted_definitions(table):
     ok = table.fillna({'round_size': 0})
     sums = ok.groupby('round_size')[['n_remaining_listed', 'n_remaining_two_sided', 'n_remaining_fresh_two_sided', 'buy_yes_eligible', 'buy_yes_eligible_two_sided',
@@ -317,7 +317,7 @@ def quoted_definitions(table):
 # Args: table (DataFrame) minute rows of one event, status ok; eps (DataFrame) that event's episodes; lock_rule (str) label.
 # Returns: DataFrame, one row: yes / no episodes and eligible minutes at any quote age and fresh (at most FRESH_MAIN_MIN minutes).
 # Modifies: nothing.
-# Goal: B9 comparison row (slot lock vs draw release time) for one event.
+# Goal: comparison row (slot lock vs draw release time) for one event.
 def release_row(table, eps, lock_rule):
     ok, eps = table.fillna({'round_size': 0}), eps.fillna({'round_size': 0})
     row = {'lock_rule': lock_rule}
@@ -332,7 +332,7 @@ def release_row(table, eps, lock_rule):
 # Returns: None.
 # Modifies: writes data/processed/eligibility/eligibility_minute.csv.gz, reports/b9_release_counts.csv, reports/b8_quoted_definitions.csv, b8_episodes.csv, b8_by_round.csv, b8_events.csv and
 #           data_visualization/eligibility/freshness_by_minutes.csv.
-# Goal: run B8 for every in-scope event.
+# Goal: run eligibility for every in-scope event.
 def main():
     events = pd.read_csv(REPORTS / 'in_scope_events.csv')
     outright = pd.read_csv(kt.OUT / 'kalshi_markets_outright.csv.gz')
@@ -343,7 +343,7 @@ def main():
                                                                                   'settle_value', 'rules_primary'])
     milestones = pd.read_csv(kt.OUT / 'kalshi_milestones.csv.gz', usecols=['event_ticker', 'round', 'start_date']).drop_duplicates('event_ticker')
     match_markets = fill_round_from_milestones(match_markets, milestones)
-    start_ts = dict(zip(milestones.event_ticker, epoch_seconds(milestones.start_date)))  # scheduled start, epoch seconds (D20)
+    start_ts = dict(zip(milestones.event_ticker, epoch_seconds(milestones.start_date)))  # scheduled start, epoch seconds (scheduled start rule)
     left_at = load_left_at(WALKOVER_CSV, overrides)
     OUT_TABLE.parent.mkdir(parents=True, exist_ok=True)
     FRESHNESS_OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -355,7 +355,7 @@ def main():
         table.to_csv(OUT_TABLE, mode='w' if first == 0 else 'a', header=first == 0, index=False, compression='gzip')
         tables.append(table[table.status == 'ok'][['event', 'status', 't', 'round_size', 'n_remaining_listed', 'n_remaining_two_sided', 'n_remaining_fresh_two_sided', 'buy_yes_eligible',
                                                    'buy_yes_eligible_two_sided', 'buy_yes_eligible_fresh_two_sided', 'buy_no_eligible', 'yes_max_age', 'no_max_age']])
-        if row.event in release_times and facts['status'] == 'ok':  # B9: same counts with every player locked at the draw release time
+        if row.event in release_times and facts['status'] == 'ok':  # same counts with every player locked at the draw release time
             rel_table, _, rel_eps = build_event(row.event, row.tourney_id, outright, candles, match_markets, overrides, left_at, start_ts, release_times[row.event])
             both = [release_row(table, eps, 'own match start'), release_row(rel_table, rel_eps, 'draw release')]
             release_rows.append(pd.concat(both).assign(event=row.event))

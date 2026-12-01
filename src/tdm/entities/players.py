@@ -1,4 +1,4 @@
-"""Spec 6.6 entity resolution (B2): map player names of the in-scope draws (Wikipedia) and outright markets (Kalshi) to Sackmann player ids.
+"""Spec 6.6 entity resolution (entity resolution): map player names of the in-scope draws (Wikipedia) and outright markets (Kalshi) to Sackmann player ids.
 - Order: manual override, exact normalized name, rotated (surname first), initials (J.J. Wolf), prefix-tolerant name, rapidfuzz at a high threshold.
 - ATP ids from data/raw/sackmann; WTA ids from the mirror github.com/Aneeshers/tennis-sackmann-archive (data/raw/sackmann_wta; Sackmann data, CC BY-NC-SA 4.0).
 - Writes data/processed/player_map.csv (every name with method and score, fuzzy rows for review) and fills player_id in data/processed/draws/*.json.
@@ -99,7 +99,7 @@ def map_names(names, cands, overrides):
 # Args: none.
 # Returns: DataFrame, the player map.
 # Modifies: data/processed/player_map.csv (written), data/processed/draws/*.json (player_id filled for matched slots).
-# Goal: B2 for all 33 in-scope draws and their Kalshi outright markets; prints unmatched counts per tour and tournament.
+# Goal: entity resolution for all 33 in-scope draws and their Kalshi outright markets; prints unmatched counts per tour and tournament.
 def main():
     draws = [json.loads(p.read_text()) for p in sorted(DRAWS.glob('*.json'))]
     scope = {d['event'] for d in draws}

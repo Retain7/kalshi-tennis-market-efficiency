@@ -219,7 +219,7 @@ def validate(slots, kalshi_pairs):
 def kalshi_match_pairs(tour, start, end):
     if tour == 'ATP':
         markets = []
-        for f in sorted(Path('data/raw/kalshi').glob('markets_KXATPMATCH_*.json')):  # historical, live and B0 extension
+        for f in sorted(Path('data/raw/kalshi').glob('markets_KXATPMATCH_*.json')):  # historical, live and extension
             markets += json.loads(f.read_text())
     else:
         markets = ki.load_pages(ki.RAW / 'match_lists' / 'KXWTAMATCH_hist.jsonl', 'markets') + ki.load_pages(ki.RAW / 'match_lists' / 'KXWTAMATCH_live.jsonl', 'markets')

@@ -1,8 +1,8 @@
-"""P2 steps B1 and B3: in-scope event list, match links without Slam qualifying markets, and draw-release / listing-round columns.
-- B1: reports/in_scope_events.csv, the settled or closed ATP and WTA Slam and 1000 events (D3, no usability gate) with their draw file.
-- B3: reports/match_link_main.csv, match markets per in-scope event whose two players are both in the main draw (drops qualifying markets that
+"""In-scope event list, match links without Slam qualifying markets, and draw-release / listing-round columns.
+- reports/in_scope_events.csv, the settled or closed ATP and WTA Slam and 1000 events (Slam/1000 scope, no usability gate) with their draw file.
+- reports/match_link_main.csv, match markets per in-scope event whose two players are both in the main draw (drops qualifying markets that
   Kalshi labels "Round Of 128"); compared with the largest possible number of main-draw matches.
-- B3: fills draw_release_date and listing_round of reports/draw_release.csv (D6 = A: sum rules only from the round where every remaining player is listed).
+- fills draw_release_date and listing_round of reports/draw_release.csv (answered rule: sum rules only from the round where every remaining player is listed).
 Run from the project root after a_coverage and entities.players: PYTHONPATH=src python3 -m tdm.analysis.b_events.
 """
 import json
@@ -59,7 +59,7 @@ def round_participants(wikitext, r1_players):
 # Args: rounds (list[list[str]]) from round_participants; listed (list[str]) player names with a Kalshi outright market.
 # Returns: int or None, the first round (1 = first round) in which every alive player is listed; None if no round qualifies.
 # Modifies: nothing.
-# Goal: D6 = A, the earliest round from which the sum-to-100% rules are valid.
+# Goal: answered listing rule, the earliest round from which the sum-to-100% rules are valid.
 def listing_round(rounds, listed):
     for i, players in enumerate(rounds, start=1):
         if all(is_listed(p, listed) for p in players):
@@ -70,7 +70,7 @@ def listing_round(rounds, listed):
 # Args: none.
 # Returns: DataFrame, the settled or closed in-scope events with columns event, tour, level, year, tourney_id, draw_file, draw_status.
 # Modifies: writes reports/in_scope_events.csv.
-# Goal: B1; every event has a draw file or the reason it has none.
+# Goal: every event has a draw file or the reason it has none.
 def in_scope_events():
     cov = pd.read_csv(REPORTS / 'coverage_events.csv')
     cov = cov[cov.in_scope & cov.settled_or_closed]
@@ -88,7 +88,7 @@ def in_scope_events():
 # Args: e (namedtuple) one row of in_scope_events (tour, year, draw_file); row (Series) its match_link.csv row (place_key, match_markets); mt (DataFrame) from match_table().
 # Returns: tuple[DataFrame, list[str] or None], match-market rows of main-draw matches (both players in the draw), and the draw's player names (None if no draw file).
 # Modifies: nothing.
-# Goal: one place that decides which linked match markets are main draw (a qualifying match has a player who is not in the draw); used by B3 and B5.
+# Goal: one place that decides which linked match markets are main draw (a qualifying match has a player who is not in the draw); used by the match-link and match-download steps.
 def main_draw_markets(e, row, mt):
     draw = json.loads((DRAWS / e.draw_file).read_text()) if e.draw_file else None
     hit = mt[(mt.tour == e.tour) & (mt.year == str(e.year)) & (mt.key == row.place_key)] if row.match_markets > 0 else mt.iloc[0:0]
@@ -104,7 +104,7 @@ def main_draw_markets(e, row, mt):
 # Args: events (DataFrame) from in_scope_events; mt (DataFrame) from a_coverage.match_table(); link (DataFrame) reports/match_link.csv.
 # Returns: DataFrame, per in-scope event: all-linked and main-draw match events, first and last main-draw match date, largest possible main-draw matches, difference.
 # Modifies: writes reports/match_link_main.csv.
-# Goal: B3 qualifying separation; counts the events chosen by main_draw_markets.
+# Goal: qualifying separation; counts the events chosen by main_draw_markets.
 def main_draw_link(events, mt, link):
     out = []
     for e in events.itertuples():
@@ -122,7 +122,7 @@ def main_draw_link(events, mt, link):
 # Args: events (DataFrame) from in_scope_events.
 # Returns: DataFrame, reports/draw_release.csv with draw_release_date and listing_round filled for in-scope events (others unchanged).
 # Modifies: rewrites reports/draw_release.csv.
-# Goal: B3; draw_release_date = UTC date of first outright market open (proxy; Wikipedia gives no release time),
+# Goal: draw_release_date = UTC date of first outright market open (proxy; Wikipedia gives no release time),
 # listing_round from the draw and the Kalshi names listed by that date (NA if no round is fully listed).
 def fill_draw_release(events):
     rel = pd.read_csv(REPORTS / 'draw_release.csv').set_index('event')
