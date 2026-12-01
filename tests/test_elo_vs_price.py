@@ -216,3 +216,30 @@ def test_summarize_tiny_sample_and_commit_hash_string():
     assert summary['brier'][0] == pytest.approx(np.mean([0.16 - 0.25, 0.09 - 0.09, 0.04 - 0.01]))
     assert summary['brier'][1] <= summary['brier'][0] <= summary['brier'][2] and len(draws['log_loss']) == 2000
     assert isinstance(ev.commit_hash(), str)
+
+
+# ---------- exploratory lag-0 switch ----------
+def test_lag_params_only_changes_lags_and_only_when_asked():
+    frozen = {'k_scale': 0.75, 'lag_days': 7, 'long_event_lag_days': 14, 'long_event_draw_size': 96}
+    assert mt.lag_params(frozen, False) == frozen
+    changed = mt.lag_params(frozen, True)
+    assert changed == {**frozen, 'lag_days': 0, 'long_event_lag_days': 0}
+    assert frozen['lag_days'] == 7                                   # input not modified
+
+
+def test_run_elo_lag0_sees_earlier_days_not_same_event_later_rounds_or_own_round():
+    # Event X (day 1, R1 and R2) and event Y (day 2, R1). P plays X R1 (wins) and Y R1; Q plays X R2 later than Y's date is irrelevant: X R2 is dated day 3.
+    rows = [('2025-01-01', 'X', 1, 'P', 'A'), ('2025-01-02', 'Y', 1, 'P', 'B'), ('2025-01-03', 'X', 2, 'P', 'C')]
+    df = pd.DataFrame([dict(date=pd.Timestamp(d), tour='ATP', tourney_id=t, round_order=r, winner_id=w, loser_id=l, surface='Hard', best_of=3,
+                            winner_rank=50, loser_rank=50, retirement=False) for d, t, r, w, l in rows])
+    params = dict(surface_blend_alpha=0.5, k_scale=1.0, k_numerator=40, k_offset=5, k_exponent=0.4)
+    base = elo.run_elo(df, {**params, 'lag_days': 7, 'long_event_lag_days': 14})[0].set_index('tourney_id')
+    zero = elo.run_elo(df, {**params, 'lag_days': 0, 'long_event_lag_days': 0})[0]
+    y_zero = zero[zero.tourney_id == 'Y'].iloc[0]
+    y_base = base.loc['Y']
+    assert y_zero.rating_winner > y_base.rating_winner                # lag 0: X's day-1 win is visible on day 2; lag 7: not yet
+    assert y_base.rating_winner == pytest.approx(y_base.rating_loser)  # lag 7: both unrated-equal
+    x_r1 = zero[(zero.tourney_id == 'X') & (zero.round_order == 1)].iloc[0]
+    assert x_r1.rating_winner == pytest.approx(x_r1.rating_loser)     # own-round result never seen before the match
+    x_r2 = zero[(zero.tourney_id == 'X') & (zero.round_order == 2)].iloc[0]
+    assert x_r2.rating_winner > x_r2.rating_loser                     # same event: earlier round is visible

@@ -4,8 +4,10 @@
 - Descriptive rows (no verdict): ATP, WTA, retirements excluded, logit fit win ~ logit(price) + logit(Elo).
 - Trading rule: one contract per match, buy the side whose Elo probability minus fresh ask exceeds the taker fee 0.07 x ask x (1 - ask); hold to settlement; Holm at 5% with the Brier test.
 Writes reports/elo_vs_price.md. Run once: PYTHONPATH=src python3 -m tdm.analysis.elo_vs_price
+Exploratory (post-hoc, not registered): add --lag0 to read the lag-0 table and write reports/elo_vs_price_lag0.md; the registered report is untouched.
 """
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -149,12 +151,13 @@ def commit_hash():
     return head + (' (uncommitted changes present)' if dirty else '')
 
 
-# Args: none.
+# Args: lag0 (bool) exploratory switch: read the lag-0 match table and write the lag-0 report (same code, same seed).
 # Returns: None.
-# Modifies: REPORT.
+# Modifies: REPORT (or reports/elo_vs_price_lag0.md if lag0).
 # Goal: run the registered comparison once and write the table, the verdicts and the commit hash.
-def main():
-    table = pd.read_csv(TABLE)
+def main(lag0=False):
+    table_path, report_path = (p.with_name(p.stem + '_lag0' + p.suffix) if lag0 else p for p in (TABLE, REPORT))
+    table = pd.read_csv(table_path)
     summary, draws = summarize(table)
     label = verdict_label(summary)
     traded = trades(table)
@@ -164,8 +167,8 @@ def main():
     cents = lambda x: f'{100 * x:.2f}'  # noqa: E731
     lo_p, hi_p = np.percentile(profit_draws, [2.5, 97.5]) if len(profit_draws) else (np.nan, np.nan)
 
-    lines = ['# Elo vs Kalshi price (registered comparison, run once)', '',
-             f'Code commit: {commit_hash()}. Input `{TABLE}`: {len(table)} matches, {table.event.nunique()} events. Event bootstrap {REPS} draws, seed {SEED}. D = Elo minus price (negative = Elo better).', '',
+    lines = [('# Elo vs Kalshi price: EXPLORATORY lag-0 rerun (post-hoc, not pre-registered)' if lag0 else '# Elo vs Kalshi price (registered comparison, run once)'), '',
+             f'Code commit: {commit_hash()}. Input `{table_path}`: {len(table)} matches, {table.event.nunique()} events. Event bootstrap {REPS} draws, seed {SEED}. D = Elo minus price (negative = Elo better).', '',
              '## Headline (all matches)', '',
              '| metric | Elo | price | D mean | 95% interval | smallest gap that matters |', '|---|---|---|---|---|---|']
     elo_brier, price_brier = ((1 - table[c]) ** 2 for c in ('p_elo_winner', 'price_winner'))
@@ -189,9 +192,9 @@ def main():
     fit = logit_fit(table)
     lines += ['', f'Logit fit, win ~ 1 + logit(price) + logit(Elo) on the lower-priced player of each match ({fit["n"]} matches, {fit["events"]} events, {fit["valid_draws"]} valid draws): '
               f'price coefficient {fit["price_coef"]:.3f}; Elo coefficient {fit["elo_coef"]:.3f}, 95% event-bootstrap interval [{fit["elo_low"]:.3f}, {fit["elo_high"]:.3f}].']
-    REPORT.write_text('\n'.join(lines) + '\n')
+    report_path.write_text('\n'.join(lines) + '\n')
     print('\n'.join(lines))
 
 
 if __name__ == '__main__':
-    main()
+    main('--lag0' in sys.argv)

@@ -3,7 +3,9 @@
 - Dropped here, each counted by cause: event after the last result on disk, player not linked to an Elo id, no unique Elo prediction, no detected start, no fresh two-sided price.
 - Each kept match: frozen Elo probability (winner side, from config), reference price (frozen calibration rule: 15 min before the detected start, fresh), fresh asks, retirement flag.
 - Writes data/processed/elo_vs_price_matches.csv and reports/elo_vs_price_manifest.md. Run: PYTHONPATH=src python3 -m tdm.analysis.elo_match_table
+- Exploratory switch (post-hoc, not registered): add --lag0 to set both Elo look-ahead lags to 0 days; writes *_lag0 files instead, registered files untouched.
 """
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -20,8 +22,17 @@ OUT_TABLE, OUT_MANIFEST = Path('data/processed/elo_vs_price_matches.csv'), Path(
 KEY = ['tour', 'tourney_id', 'round_order', 'winner_id', 'loser_id']
 START_NEED, BEFORE_MIN = 3, 15      # frozen calibration detector (0.02 x 3 of 10); price read this many minutes before the detected start
 LOOKUP_DAYS = (4, 1)                # an Elo row belongs to the event if its date lies from this many days before the first match close of the event to this many days after its last (ATP dates are match days, WTA tournament starts)
+LAG0_SUFFIX = '_lag0'               # output file suffix of the exploratory lag-0 run
 CAUSES = ['event after last result on disk', 'player not linked', 'no Elo result row for the pair', 'result row has the pair reversed', 'more than one Elo row for the pair',
           'no detected start', 'no fresh two-sided price at the reference']
+
+
+# Args: params (dict) the frozen config 'elo' section; lag0 (bool).
+# Returns: dict, params unchanged if lag0 is False; else a copy with lag_days and long_event_lag_days set to 0 (everything else frozen).
+# Modifies: nothing.
+# Goal: the one change of the exploratory lag-0 rerun.
+def lag_params(params, lag0):
+    return {**params, 'lag_days': 0, 'long_event_lag_days': 0} if lag0 else params
 
 
 # Args: preds (DataFrame) output of elo.run_elo; results (DataFrame) the Elo results table (has retirement).
@@ -115,11 +126,13 @@ def drop_events_after_results(matches, last_date):
     return out[keep], int((~keep).sum())
 
 
-# Args: none.
+# Args: lag0 (bool) exploratory switch: Elo lags set to 0 days and *_lag0 output files.
 # Returns: None.
-# Modifies: OUT_TABLE, OUT_MANIFEST.
+# Modifies: OUT_TABLE, OUT_MANIFEST (or their _lag0 versions if lag0).
 # Goal: build the table once and write the drop counts.
-def main():
+def main(lag0=False):
+    suffix = LAG0_SUFFIX if lag0 else ''
+    out_table, out_manifest = (p.with_name(p.stem + suffix + p.suffix) for p in (OUT_TABLE, OUT_MANIFEST))
     inputs = mf.load_elimination_inputs()
     ms = pd.read_csv('data/processed/kalshi/kalshi_milestones.csv.gz', usecols=['event_ticker', 'start_date']).dropna().drop_duplicates('event_ticker')
     starts = (pd.to_datetime(ms.start_date, utc=True) - pd.Timestamp('1970', tz='UTC')).dt.total_seconds().set_axis(ms.event_ticker)
@@ -129,7 +142,7 @@ def main():
     start_n = len(matches)
 
     results = pd.read_csv(RESULTS, parse_dates=['date'], low_memory=False)
-    params = yaml.safe_load(CONFIG.read_text())['elo']                    # frozen values, read only
+    params = lag_params(yaml.safe_load(CONFIG.read_text())['elo'], lag0)  # frozen values, read only (lags 0 only in the exploratory run)
     preds, _ = elo.run_elo(results, params, elo.make_rank_map(params['rank_slope'], params['rank_anchor'], params['start_rating']))
     preds, n_dup_pred = predictions_with_flags(preds, results)
     last_date = results.groupby('tour').date.max().to_dict()
@@ -147,7 +160,7 @@ def main():
     drops.update(price_drops)
 
     cols = ['event', 'tour', 'match_id', 'winner_ticker', 'loser_ticker', 'close_ts', 'reference_ts', 'price_winner', 'p_elo_winner', 'ask_winner', 'ask_loser', 'retirement']
-    matches[cols].to_csv(OUT_TABLE, index=False)
+    matches[cols].to_csv(out_table, index=False)
     lines = ['# Elo vs price: match table', '',
              f'Match set: calibration.build_matches (candle calibration set, {inputs[4].event.nunique()} events with status ok), {start_n} clean-settled main-draw matches before the drops below. '
              f'Elo: frozen config values on `{RESULTS}` (last result per tour: ' + ', '.join(f'{t} {d:%Y-%m-%d}' for t, d in last_date.items()) + f'); {n_dup_pred} prediction rows with a repeated key removed.',
@@ -156,10 +169,10 @@ def main():
     lines += [f'| {k} | {v} |' for k, v in drops.items()]
     lines += ['', f'**Matches kept: {len(matches)}** (ATP {int((matches.tour == "ATP").sum())}, WTA {int((matches.tour == "WTA").sum())}; events {matches.event.nunique()}; retirements {int(matches.retirement.sum())}; '
               f'matches with a fresh ask on the winner side {int(matches.ask_winner.notna().sum())}, loser side {int(matches.ask_loser.notna().sum())}).', '',
-              f'Table: `{OUT_TABLE}` (winner-oriented: p_elo_winner and price_winner are the winner\'s probabilities).']
-    OUT_MANIFEST.write_text('\n'.join(lines) + '\n')
+              f'Table: `{out_table}` (winner-oriented: p_elo_winner and price_winner are the winner\'s probabilities).']
+    out_manifest.write_text('\n'.join(lines) + '\n')
     print('\n'.join(lines))
 
 
 if __name__ == '__main__':
-    main()
+    main('--lag0' in sys.argv)
