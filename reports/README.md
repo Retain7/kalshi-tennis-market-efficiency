@@ -12,4 +12,11 @@
 - `elo_vs_price_lag0.md`, `elo_vs_price_manifest_lag0.md`: exploratory post-hoc rerun with look-ahead lag 0 (flag `--lag0`); not pre-registered.
 - Match tables: `data/processed/elo_vs_price_matches.csv` (run 2) and `elo_vs_price_matches_lag0.csv` (lag 0).
 
+## Bracket engine and strength fit study (P4-P5; `src/tdm/model/`, `src/tdm/analysis/strength_fit_*.py`, tests in `tests/test_bracket.py`, `tests/test_strength.py`)
+- `strength_fit.md`: registered run 1 (kill rule fired). Do not edit. Made by `strength_fit_run.py`.
+- `strength_fit_run3.md`: post-hoc exploratory run 3 (target = frozen pre-start price; `--frozen`). Second comparison is descriptive only. Do not edit.
+- `strength_fit_manifest.md`: fit-time table drop counts by cause. Made by `strength_fit_table.py`.
+- Fit-time table: `data/processed/strength_fit_table.csv`. Model code: `model/bracket.py` (bracket recursion, hedges), `model/strength.py` (strength fit).
+- Registration, review and debate notes: `NOTES.md`.
+
 Outputs of the earlier exploratory work are not stored. The scripts that produce them are in `src/tdm/analysis/` (`a_coverage.py`, `b_*.py`, `calibration.py`, `lag_regression.py`, `trading_check.py`).
