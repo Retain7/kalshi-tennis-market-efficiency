@@ -122,9 +122,9 @@ def run_elo(matches, params, rank_map=None):
             overlay = overlays.setdefault(event, {})
 
             def view(pid):                                        # this event's private copy of a player (made on first use)
-                if pid not in overlay:
-                    overlay[pid] = {'cur': _copy_state(players[pid]), 'base': _copy_state(players[pid])}
-                return overlay[pid]['cur']
+                if pid not in overlay:  # noqa: B023 (view is only called within this batch iteration)
+                    overlay[pid] = {'cur': _copy_state(players[pid]), 'base': _copy_state(players[pid])}  # noqa: B023
+                return overlay[pid]['cur']  # noqa: B023
             updates = []
             for m in batch.itertuples(index=False):
                 for pid, rank in ((m.winner_id, m.winner_rank), (m.loser_id, m.loser_rank)):

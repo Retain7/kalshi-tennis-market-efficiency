@@ -379,7 +379,8 @@ def tour_round_table(rows):
     return grouped
 
 
-# Args: X (array n x k) intercept column and regressors (two columns for the calibration fits); y (array) 0/1; weight (array) non-negative row weights (1 = plain fit; bootstrap counts of a resampled event).
+# Args: X (array n x k) intercept column and regressors (two columns for the calibration fits); y (array) 0/1;
+#         weight (array) non-negative row weights (1 = plain fit; bootstrap counts of a resampled event).
 # Returns: array (k), the weighted logistic-regression coefficients (intercept first).
 # Modifies: nothing.
 # Goal: the Newton fit shared by logistic_fit and the paired bootstrap.

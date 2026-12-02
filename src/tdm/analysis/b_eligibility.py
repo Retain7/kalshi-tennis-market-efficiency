@@ -217,6 +217,26 @@ def episodes(flag, grid, rounds, age):
                          'max_age_min': [age[a:b].max() for a, b in zip(starts, ends)]})
 
 
+# Args: tourney_id (str); outright (DataFrame) all outright markets; candles (dict[str, DataFrame]) outright candles per ticker; match_markets (DataFrame) all match markets;
+#       overrides (dict) config match_overrides; left_at, start_ts as in match_facts.
+# Returns: dict with slots (list, draw file), draw_ids (list[int]), n_unknown_ids (int), columns (list, outright market row or None per draw player), grid, bid, ask, age (quote_matrix of the
+#          columns), matches, players (match_facts output).
+# Modifies: nothing.
+# Goal: the per-event arrays shared by build_event and the outright scan (one place reads the draw, builds the minute grid and quote matrices).
+def event_arrays(tourney_id, outright, candles, match_markets, overrides=None, left_at=None, start_ts=None):
+    overrides = overrides or {}
+    slots = json.loads((DRAWS / f'{tourney_id}.json').read_text())['slots']
+    draw_ids = [s['player_id'] for s in slots if not s['bye'] and s['player_id'] is not None]
+    mk = outright[outright.tourney_id == tourney_id].dropna(subset=['player_id']).drop_duplicates('player_id')
+    mk = mk.assign(pid=mk.player_id.astype(int)).set_index('pid')
+    columns = [mk.loc[i] if i in mk.index else None for i in draw_ids]
+    grid = np.arange(-(-int(mk.open_ts.min()) // 60) * 60, int(mk.close_ts.max()) + 60, 60)
+    bid, ask, age = quote_matrix(grid, columns, candles)
+    matches, players = match_facts(match_markets[match_markets.tourney_id == tourney_id], set(draw_ids), overrides.get('cancelled', ()), left_at, start_ts)
+    return dict(slots=slots, draw_ids=draw_ids, n_unknown_ids=sum(not s['bye'] and s['player_id'] is None for s in slots), columns=columns, grid=grid, bid=bid, ask=ask, age=age,
+                matches=matches, players=players)
+
+
 # Args: event (str), tourney_id (str); outright (DataFrame) all outright markets; candles (dict[str, DataFrame]) outright candles per ticker; match_markets (DataFrame) all match markets;
 #       overrides (dict) config match_overrides with key cancelled (list[str]); left_at, start_ts as in match_facts; release_ts (float | None): every player locks at this
 #       time instead of their own match start.
@@ -224,16 +244,9 @@ def episodes(flag, grid, rounds, age):
 # Modifies: nothing.
 # Goal: eligibility for one event. Status 'no elimination times' (listing counts only, flags empty) when main-draw match markets cover less than MIN_MATCH_COVERAGE of the draw's matches.
 def build_event(event, tourney_id, outright, candles, match_markets, overrides=None, left_at=None, start_ts=None, release_ts=None):
-    overrides = overrides or {}
-    slots = json.loads((DRAWS / f'{tourney_id}.json').read_text())['slots']
-    draw_ids = [s['player_id'] for s in slots if not s['bye'] and s['player_id'] is not None]
-    n_unknown_ids = sum(not s['bye'] and s['player_id'] is None for s in slots)
-    mk = outright[outright.tourney_id == tourney_id].dropna(subset=['player_id']).drop_duplicates('player_id')
-    mk = mk.assign(pid=mk.player_id.astype(int)).set_index('pid')
-    columns = [mk.loc[i] if i in mk.index else None for i in draw_ids]
-    grid = np.arange(-(-int(mk.open_ts.min()) // 60) * 60, int(mk.close_ts.max()) + 60, 60)
-    bid, ask, age = quote_matrix(grid, columns, candles)
-    matches, players = match_facts(match_markets[match_markets.tourney_id == tourney_id], set(draw_ids), overrides.get('cancelled', ()), left_at, start_ts)
+    arrays = event_arrays(tourney_id, outright, candles, match_markets, overrides, left_at, start_ts)
+    draw_ids, n_unknown_ids, columns, grid, bid, ask, age = (arrays[k] for k in ('draw_ids', 'n_unknown_ids', 'columns', 'grid', 'bid', 'ask', 'age'))
+    matches, players = arrays['matches'], arrays['players']
     coverage = len(matches) / max(len(draw_ids) - 1, 1)
     facts = {'event': event, 'draw_players': len(draw_ids), 'draw_slots_no_id': n_unknown_ids, 'players_with_outright': sum(c is not None for c in columns), 'main_matches': len(matches),
              'match_coverage': round(coverage, 3), 'quoted_cells_own_row': int(((age == 0) & ~np.isnan(bid)).sum()), 'quoted_cells_carried': int(((age > 0) & ~np.isnan(bid)).sum())}

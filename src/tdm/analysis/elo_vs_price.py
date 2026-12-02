@@ -168,7 +168,8 @@ def main(lag0=False):
     lo_p, hi_p = np.percentile(profit_draws, [2.5, 97.5]) if len(profit_draws) else (np.nan, np.nan)
 
     lines = [('# Elo vs Kalshi price: EXPLORATORY lag-0 rerun (post-hoc, not pre-registered)' if lag0 else '# Elo vs Kalshi price (registered comparison, run once)'), '',
-             f'Code commit: {commit_hash()}. Input `{table_path}`: {len(table)} matches, {table.event.nunique()} events. Event bootstrap {REPS} draws, seed {SEED}. D = Elo minus price (negative = Elo better).', '',
+             f'Code commit: {commit_hash()}. Input `{table_path}`: {len(table)} matches, {table.event.nunique()} events. Event bootstrap {REPS} draws, seed {SEED}. '
+             f'D = Elo minus price (negative = Elo better).', '',
              '## Headline (all matches)', '',
              '| metric | Elo | price | D mean | 95% interval | smallest gap that matters |', '|---|---|---|---|---|---|']
     elo_brier, price_brier = ((1 - table[c]) ** 2 for c in ('p_elo_winner', 'price_winner'))
@@ -176,10 +177,13 @@ def main(lag0=False):
     levels = {'brier': (elo_brier.mean(), price_brier.mean()), 'log_loss': (elo_ll.mean(), price_ll.mean())}
     for metric, (mean, low, high) in summary.items():
         lines.append(f'| {metric} | {levels[metric][0]:.4f} | {levels[metric][1]:.4f} | {mean:.4f} | [{low:.4f}, {high:.4f}] | {MATERIAL[metric]} |')
-    lines += ['', f'**Verdict label: {label}.** ("Elo beats price" = upper bound below 0 on both metrics; "Elo adds nothing" = lower bound above minus the smallest gap on both; else inconclusive.)', '',
+    lines += ['', f'**Verdict label: {label}.** ("Elo beats price" = upper bound below 0 on both metrics; '
+              f'"Elo adds nothing" = lower bound above minus the smallest gap on both; else inconclusive.)', '',
               '## Trading rule (taker, fresh ask, fee 0.07 x ask x (1 - ask) unrounded, hold to settlement, no threshold)', '',
-              f'Trades {len(traded)} of {len(table)} matches (winner side {int((traded.side == "winner").sum())}, loser side {int((traded.side == "loser").sum())}), events with a trade {traded.event.nunique()}. '
-              f'Mean net profit per trade {cents(mean_profit)} cents, 95% interval [{cents(lo_p)}, {cents(hi_p)}]; mean fee {cents(traded.fee.mean()) if len(traded) else "n/a"} cents, mean ask {cents(traded.ask.mean()) if len(traded) else "n/a"} cents.', '',
+              f'Trades {len(traded)} of {len(table)} matches (winner side {int((traded.side == "winner").sum())}, '
+              f'loser side {int((traded.side == "loser").sum())}), events with a trade {traded.event.nunique()}. '
+              f'Mean net profit per trade {cents(mean_profit)} cents, 95% interval [{cents(lo_p)}, {cents(hi_p)}]; '
+              f'mean fee {cents(traded.fee.mean()) if len(traded) else "n/a"} cents, mean ask {cents(traded.ask.mean()) if len(traded) else "n/a"} cents.', '',
               '## Holm at 5% (Brier test and trading rule; one-sided bootstrap p-values)', '',
               '| test | raw p | Holm-adjusted p | rejected at 5% |', '|---|---|---|---|']
     raw = {'brier test': p_brier, 'trading rule': p_trade}

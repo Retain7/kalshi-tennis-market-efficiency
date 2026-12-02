@@ -21,7 +21,8 @@ RESULTS, CONFIG = Path('data/clean/elo_results.csv'), Path('config/default.yaml'
 OUT_TABLE, OUT_MANIFEST = Path('data/processed/elo_vs_price_matches.csv'), Path('reports/elo_vs_price_manifest.md')
 KEY = ['tour', 'tourney_id', 'round_order', 'winner_id', 'loser_id']
 START_NEED, BEFORE_MIN = 3, 15      # frozen calibration detector (0.02 x 3 of 10); price read this many minutes before the detected start
-LOOKUP_DAYS = (4, 1)                # an Elo row belongs to the event if its date lies from this many days before the first match close of the event to this many days after its last (ATP dates are match days, WTA tournament starts)
+LOOKUP_DAYS = (4, 1)                # an Elo row belongs to the event if its date lies from this many days before the first match close of the event
+                                    # to this many days after its last (ATP dates are match days, WTA tournament starts)
 LAG0_SUFFIX = '_lag0'               # output file suffix of the exploratory lag-0 run
 CAUSES = ['event after last result on disk', 'player not linked', 'no Elo result row for the pair', 'result row has the pair reversed', 'more than one Elo row for the pair',
           'no detected start', 'no fresh two-sided price at the reference']
@@ -61,9 +62,11 @@ def link_players(matches, ticker_player, atp_id_map, elo_ids):
     return out
 
 
-# Args: matches (DataFrame) with tour, winner_elo_id, loser_elo_id, event_start, event_end (Timestamp, UTC dates of the event's first and last match close); preds (DataFrame) from predictions_with_flags.
+# Args: matches (DataFrame) with tour, winner_elo_id, loser_elo_id, event_start, event_end (Timestamp, UTC dates of the event's first and last match close);
+#         preds (DataFrame) from predictions_with_flags.
 # Returns: (DataFrame, dict): matches with p_elo_winner and retirement added for matches with exactly one Elo row of the pair (winner, loser) whose date lies within
-#          LOOKUP_DAYS of the event's first and last match close (the same pair can meet at two events a week or two apart); dict cause -> count for the others ('no Elo result row for the pair', 'result row has the pair reversed', 'more than one Elo row for the pair').
+#          LOOKUP_DAYS of the event's first and last match close (the same pair can meet at two events a week or two apart);
+#         dict cause -> count for the others ('no Elo result row for the pair', 'result row has the pair reversed', 'more than one Elo row for the pair').
 # Modifies: nothing.
 # Goal: attach the frozen Elo probability to each match without trusting names or round labels.
 def attach_elo(matches, preds):
@@ -115,7 +118,8 @@ def add_reference(matches, books):
 
 
 # Args: matches (DataFrame) with tour, event, close_ts; last_date (dict) tour -> last result date (Timestamp).
-# Returns: (DataFrame, int): matches of events whose first match closed on or before the tour's last result date, plus event_start and event_end (Timestamp, UTC dates of the first and last match close of the event); count dropped.
+# Returns: (DataFrame, int): matches of events whose first match closed on or before the tour's last result date,
+#         plus event_start and event_end (Timestamp, UTC dates of the first and last match close of the event); count dropped.
 # Modifies: nothing.
 # Goal: events starting after the last result on disk cannot be scored by Elo.
 def drop_events_after_results(matches, last_date):
@@ -163,11 +167,14 @@ def main(lag0=False):
     matches[cols].to_csv(out_table, index=False)
     lines = ['# Elo vs price: match table', '',
              f'Match set: calibration.build_matches (candle calibration set, {inputs[4].event.nunique()} events with status ok), {start_n} clean-settled main-draw matches before the drops below. '
-             f'Elo: frozen config values on `{RESULTS}` (last result per tour: ' + ', '.join(f'{t} {d:%Y-%m-%d}' for t, d in last_date.items()) + f'); {n_dup_pred} prediction rows with a repeated key removed.',
-             f'Reference: detected start (0.02 x {START_NEED} of 10), {BEFORE_MIN} min before, fresh (at most {cal.FRESH_MAX_AGE_MIN} min) two-sided quotes. Elo row lookup: Elo date from {LOOKUP_DAYS[0]} days before the first match close of the event to {LOOKUP_DAYS[1]} day after its last.',
+             f'Elo: frozen config values on `{RESULTS}` (last result per tour: ' + ', '.join(f'{t} {d:%Y-%m-%d}' for t, d in last_date.items()) + f'); '
+             f'{n_dup_pred} prediction rows with a repeated key removed.',
+             f'Reference: detected start (0.02 x {START_NEED} of 10), {BEFORE_MIN} min before, fresh (at most {cal.FRESH_MAX_AGE_MIN} min) two-sided quotes. '
+             f'Elo row lookup: Elo date from {LOOKUP_DAYS[0]} days before the first match close of the event to {LOOKUP_DAYS[1]} day after its last.',
              '', '## Drops by cause (in this order)', '', '| cause | matches |', '|---|---|']
     lines += [f'| {k} | {v} |' for k, v in drops.items()]
-    lines += ['', f'**Matches kept: {len(matches)}** (ATP {int((matches.tour == "ATP").sum())}, WTA {int((matches.tour == "WTA").sum())}; events {matches.event.nunique()}; retirements {int(matches.retirement.sum())}; '
+    lines += ['', f'**Matches kept: {len(matches)}** (ATP {int((matches.tour == "ATP").sum())}, WTA {int((matches.tour == "WTA").sum())}; '
+              f'events {matches.event.nunique()}; retirements {int(matches.retirement.sum())}; '
               f'matches with a fresh ask on the winner side {int(matches.ask_winner.notna().sum())}, loser side {int(matches.ask_loser.notna().sum())}).', '',
               f'Table: `{out_table}` (winner-oriented: p_elo_winner and price_winner are the winner\'s probabilities).']
     out_manifest.write_text('\n'.join(lines) + '\n')

@@ -219,7 +219,8 @@ def write_report(table, info):
              '## Rules',
              f'- Duplicate/id join: Sackmann row = TML row if winner name, loser name and round are equal and dates within {JOIN_DAYS} days '
              f'(Sackmann has the tournament start date) or tourney_id equal.',
-             '- Sackmann id -> TML id map built from those matched rows; an id with two partners is left out. Then (D51) unmapped ids whose name is identical and unique on both sides are linked (`name_links`). Unmapped ids are written `sack:<id>`.',
+             '- Sackmann id -> TML id map built from those matched rows; an id with two partners is left out. Then (D51) '
+             'unmapped ids whose name is identical and unique on both sides are linked (`name_links`). Unmapped ids are written `sack:<id>`.',
              '- Twin rule (`drop_tml_twins`): a remaining Sackmann row is dropped if a TML row has the same winner and loser and the same tourney_id, or the same round with dates within 14 days.',
              '- Year-file overlap removed on (tourney_id, match_num), first copy kept. TML qualifying rows excluded. Rows with no round label dropped.', '',
              '## Counts']

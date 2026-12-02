@@ -1,4 +1,5 @@
-"""Tests for src/tdm/analysis/elo_match_table.py and elo_vs_price.py (synthetic data only): linking, Elo lookup and drops, reference price and asks, bootstrap, verdicts, trading rule, Holm, logit fit."""
+"""Tests for src/tdm/analysis/elo_match_table.py and elo_vs_price.py (synthetic data only):
+linking, Elo lookup and drops, reference price and asks, bootstrap, verdicts, trading rule, Holm, logit fit."""
 import numpy as np
 import pandas as pd
 import pytest

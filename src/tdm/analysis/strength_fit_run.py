@@ -47,7 +47,8 @@ def cell(values, clusters):
 
 
 # Args: targets (DataFrame) from grid_predictions; fitted (ndarray) rows x grid.
-# Returns: dict with sq (per-row squared error vs target at the fold's lambda), chosen (event -> grid index), curve (mean squared error per grid value), elo_logit, pred (fitted logit at the fold's lambda).
+# Returns: dict with sq (per-row squared error vs target at the fold's lambda), chosen (event -> grid index),
+#         curve (mean squared error per grid value), elo_logit, pred (fitted logit at the fold's lambda).
 # Modifies: nothing.
 # Goal: the leave-one-event-out fit errors against the first-fresh-mid target.
 def fold_scores(targets, fitted):
@@ -87,7 +88,8 @@ def main(frozen=False):
     title = ('# Run 3 (post-hoc, exploratory): strength fit vs Elo alone, target = frozen pre-start price' if frozen else '# Strength fit vs Elo alone (registered primary comparison, run once)')
     what = (f'Target = frozen pre-start price; {n_all - len(targets)} of {n_all} targets have none and are dropped.' if frozen
             else f'Target = first fresh mid after listing; {int((targets.y == 0).sum())} targets have a target logit of exactly 0 (mid 0.50).')
-    lines = [title, '', f'Commit: {commit_hash()}', f'Targets: {len(targets)} (ATP {int((targets.tour == "ATP").sum())}, WTA {int((targets.tour == "WTA").sum())}), events: {targets.event.nunique()}. {what}', '',
+    lines = [title, '', f'Commit: {commit_hash()}',
+             f'Targets: {len(targets)} (ATP {int((targets.tour == "ATP").sum())}, WTA {int((targets.tour == "WTA").sum())}), events: {targets.event.nunique()}. {what}', '',
              '## Primary (D = fit squared logit error - Elo squared logit error; negative = fit better)', '',
              f"Mean D {primary['mean']:+.4f}, 95% percentile-t interval [{primary['low']:+.4f}, {primary['high']:+.4f}], one-sided p = {primary['p']:.4f}, "
              f"t = {primary['t']:.3f}, se {primary['se']:.4f}. Mean squared error: fit {fit['sq'].mean():.4f}, Elo {elo_sq.mean():.4f}.", '',
@@ -121,7 +123,7 @@ def main(frozen=False):
         lines.append(f"| squared error vs target, {tour} (n={m.sum()}, events {len(set(ev[m]))}) | {cell(d_primary[m], ev[m])} |")
     lines += ['', f'## Squared logit error against the {"frozen pre-start" if frozen else "first-fresh-mid"} target over the lambda grid (per-player prior, all targets, no held-out choice)', '',
               '| lambda | ' + ' | '.join(f'{lam:.3g}' for lam in st.LAMBDA_GRID) + ' |', '|---|' + '---|' * len(st.LAMBDA_GRID),
-              '| mean squared error | ' + ' | '.join(f'{v:.4f}' for v in fit['curve']) + f' |', '', f'Elo alone: {elo_sq.mean():.4f}.', '',
+              '| mean squared error | ' + ' | '.join(f'{v:.4f}' for v in fit['curve']) + ' |', '', f'Elo alone: {elo_sq.mean():.4f}.', '',
               '## Lambda chosen per held-out event', '', '| event | lambda |', '|---|---|']
     lines += [f'| {e} | {st.LAMBDA_GRID[i]:.3g} |' for e, i in fit['chosen'].items()]
     (REPORT_FROZEN if frozen else REPORT).write_text('\n'.join(lines) + '\n')
