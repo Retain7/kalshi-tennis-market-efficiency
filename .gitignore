@@ -33,8 +33,14 @@ data/**
 reports/*
 !reports/README.md
 !reports/tape_study_*
+!reports/elo_vs_price.md
+!reports/strength_fit.md
+!reports/strength_fit_run3.md
+!reports/outright_scan.md
 data_visualization/*
 !data_visualization/make_figures.py
 !data_visualization/make_tape_figures.py
+!data_visualization/make_elo_figure.py
+!data_visualization/elo_vs_price/
 !data_visualization/VISUALIZATIONS.md
 !data_visualization/tape_study/

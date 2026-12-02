@@ -10,6 +10,10 @@ Can a model of tennis players beat the prices on Kalshi's tennis markets? Pre-re
 | **Elo vs price** | Does a frozen, results-only Elo (tuned on pre-2025 results, surface-aware, passed a validation gate) beat the Kalshi price 15 minutes before the start? 2,241 Slam and 1000 matches, 24 events. | The price scores better: Brier gap 0.016 [0.013, 0.020], log-loss gap 0.041. A rule that traded on Elo-versus-price disagreements lost 2.8 cents per contract after fees. Duplicate results and the 7-14 day look-ahead lag changed the gap by under 0.001. |
 | **Market-fitted strength** (bracket engine + ridge fit) | Within a tournament, does a ridge fit of player strengths to earlier-round prices, anchored on Elo, predict the next match's price better than Elo alone? | The pre-registered test failed its kill rule (its target was mostly default 0.50 quotes). A post-hoc test against the pre-start price shows a clear gain over Elo (squared logit error 0.196 vs 0.251, 24 events), but the market still scores better on outcomes (Brier 0.1902 vs 0.1950). Exploratory; no alpha shown. |
 
+![Calibration of price and Elo](data_visualization/elo_vs_price/calibration.png)
+
+Both are roughly calibrated; the price still has the lower Brier score (0.195 vs 0.212). Full tables: [reports/elo_vs_price.md](reports/elo_vs_price.md), [reports/strength_fit.md](reports/strength_fit.md), [reports/strength_fit_run3.md](reports/strength_fit_run3.md), [reports/outright_scan.md](reports/outright_scan.md).
+
 Where Elo is closest to the price (exploratory slices): matches with a top-10 player, experienced players, and matches where Elo and the price agree. It is furthest behind when they pick different favourites. Surface made no visible difference.
 
 ## Other work
@@ -33,6 +37,7 @@ Where Elo is closest to the price (exploratory slices): matches with a top-10 pl
 - `tests/`: pytest suite. `data_visualization/`: figures. `docs/`: spec and archived work. `REPORT.md`: tape study report.
 
 ## Usage
+The raw data is not in the repo (see below), so the pipeline commands only run after you download it. `python -m pytest` runs without it.
 ```
 pip install -r requirements.txt
 python -m pytest
@@ -49,7 +54,7 @@ PYTHONPATH=src python src/tdm/analysis/tape_study.py --stage train
 PYTHONPATH=src python src/tdm/analysis/tape_study.py --stage test
 PYTHONPATH=src python src/tdm/analysis/outright_scan.py
 ```
-The tape study's test stage runs once on 2026 data and refuses to start until the selected cells are recorded in `NOTES.md`. Outputs go to `reports/` (not tracked).
+The tape study's test stage runs once on 2026 data and refuses to start until the selected cells are recorded in `NOTES.md`. Outputs go to `reports/` (only the four study reports and the tape-study files are tracked).
 
 Raw data is not included. It is obtained from Kalshi's public API and free tennis results files; see `data/README.md`.
 
